@@ -95,12 +95,12 @@ const TABS: { key: TabKey; title: string; icon: string; path: string; cols: numb
   { key: "home", title: "首页", icon: "house.fill", path: "/", cols: 3 },
   { key: "comic", title: "漫画", icon: "book.fill", path: "/comic/all", cols: 3 },
   { key: "cartoon", title: "动漫", icon: "play.tv.fill", path: "/cartoon/all", cols: 2 },
-  { key: "drama", title: "短剧", icon: "film.fill", path: "/drama/all", cols: 2 },
+  { key: "drama", title: "短剧", icon: "film.fill", path: "/drama/all", cols: 3 },
   { key: "novel", title: "小说", icon: "text.book.closed.fill", path: "/novel/all", cols: 3 },
   { key: "mv", title: "视频", icon: "play.rectangle.fill", path: "/mv/all", cols: 2 },
 ]
 
-const pageCache = new Map<string, { items: Item[]; page: number; total: number }>()
+const pageCache = new Map<string, { items: Item[]; page: number; total: number; filters?: ReturnType<typeof parseFilters> }>()
 const homeCache: { sections: { kind: Kind; items: Item[] }[] } = { sections: [] }
 
 // 参考 Pix-Scripting 的做法：解密后落盘，显示走 Image filePath 让系统原生解码，
@@ -507,7 +507,7 @@ function ListPage({ tab, active, epoch }: {
   const total = useObservable(cached?.total ?? 1)
   const started = useRef(!!cached)
   const lastEpoch = useRef(epoch)
-  const filters = useObservable<ReturnType<typeof parseFilters>>([])
+  const filters = useObservable<ReturnType<typeof parseFilters>>(cached?.filters ?? [])
   const basePath = useRef(tab.path)
   const query = useRef<Record<string, string>>({})
   const selected = useObservable<Record<string, string>>({})
@@ -533,7 +533,7 @@ function ListPage({ tab, active, epoch }: {
       } else {
         items.setValue(cards)
       }
-      pageCache.set(tab.key, { items: items.value, page: page.value, total: total.value })
+      pageCache.set(tab.key, { items: items.value, page: page.value, total: total.value, filters: filters.value })
       if (!cards.length && !append) error.setValue("没有解析到内容，站点可能改版了")
     } catch (caught) {
       error.setValue(errorText(caught))
@@ -1100,7 +1100,7 @@ function RootView() {
   return <NavigationStack>
     <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
       background="systemBackground" navigationContainerBackground="systemBackground"
-      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.11.0" : activeTab.title}
+      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.11.1" : activeTab.title}
       navigationBarTitleDisplayMode="inline"
       toolbar={{
         cancellationAction: <Button title="退出" action={() => dismiss()} />,
