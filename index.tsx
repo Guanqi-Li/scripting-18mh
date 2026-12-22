@@ -474,6 +474,8 @@ function LoadMore({ loading, hasMore, onLoad }: {
   </HStack>
 }
 
+let tagJumpHandler: ((kind: string, label: string) => void) | null = null
+
 async function openDetail(item: Item) {
   await Navigation.present({
     element: <DetailView initial={item} />,
@@ -913,15 +915,25 @@ function DetailView({ initial }: { initial: Item }) {
                         : null}
                     </VStack>}
 
-                {data.tags.length ? <Text font="caption" foregroundStyle="secondaryLabel">
-                  {data.tags.join(" · ")}
-                </Text> : null}
+                {data.tags.length ? <ScrollView axes="horizontal">
+                  <HStack spacing={8}>
+                    {data.tags.map(tag =>
+                      <Button key={tag} buttonStyle="plain" action={() => {
+                        dismiss()
+                        setTimeout(() => tagJumpHandler?.(current.kind, tag), 350)
+                      }}>
+                        <Text font="footnote" padding={{ horizontal: 14, vertical: 7 }}
+                          background="secondarySystemBackground"
+                          clipShape="capsule">{`◇ ${tag}`}</Text>
+                      </Button>)}
+                  </HStack>
+                </ScrollView> : null}
 
                 {data.intro ? <VStack alignment="leading" spacing={8}
                   padding={14} frame={{ maxWidth: "infinity" }}
-                  background="secondarySystemBackground"
+                  background="systemBackground"
                   clipShape={{ type: "rect", cornerRadius: 14 }}>
-                  <Text font="subheadline">作品简介</Text>
+                  <HStack spacing={8}><Rectangle fill="#F43F5E" frame={{ width: 4, height: 18 }} clipShape="capsule" /><Text font="headline">作品简介</Text></HStack>
                   <Text font="subheadline" foregroundStyle="secondaryLabel">{data.intro}</Text>
                 </VStack> : null}
 
@@ -929,7 +941,7 @@ function DetailView({ initial }: { initial: Item }) {
                   animate(() => chapter.setValue(chapters[0]))
                 }}>
                   <HStack spacing={8} frame={{ maxWidth: "infinity", height: 50 }}
-                    background={ACCENT} clipShape={{ type: "rect", cornerRadius: 14 }}>
+                    background="#F43F5E" clipShape={{ type: "rect", cornerRadius: 14 }}>
                     <Spacer />
                     <Image systemName="play.fill" foregroundStyle="white" />
                     <Text font="headline" foregroundStyle="white">开始阅读</Text>
@@ -1166,12 +1178,22 @@ function RootView() {
     notice.setValue("域名已保存，正在重新加载")
   }
 
+  tagJumpHandler = (kind, label) => {
+    const cached = pageCache.get(kind)
+    pageCache.set(kind, {
+      items: cached?.items ?? [], page: 1, total: cached?.total ?? 1,
+      filters: cached?.filters, selected: { tag: label },
+      basePath: `/${kind}/tag/${encodeURIComponent(label)}`, query: {},
+    })
+    selection.setValue(kind as TabKey)
+    epoch.setValue(epoch.value + 1)
+  }
   const activeTab = TABS.find(tab => tab.key === selection.value) ?? TABS[0]
 
   return <NavigationStack>
     <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
       background="systemBackground" navigationContainerBackground="systemBackground"
-      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.14.1" : activeTab.title}
+      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.15.0" : activeTab.title}
       navigationBarTitleDisplayMode="inline"
       toolbar={{
         cancellationAction: <Button title="退出" action={() => dismiss()} />,
