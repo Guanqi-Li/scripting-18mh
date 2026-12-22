@@ -837,45 +837,30 @@ function VideoBlock({ item, detail }: { item: Item; detail: Detail }) {
   useEffect(() => {
     if (stream.value && player) {
       player.setSource(stream.value)
-      const timer = setTimeout(() => showPlayer.setValue(true), 400)
-      return () => clearTimeout(timer)
     }
   }, [stream.value])
   useEffect(() => () => {
     try { player?.dispose() } catch { /* already gone */ }
   }, [])
 
-  if (player) {
-    return <ZStack frame={{ maxWidth: "infinity", height: 220 }} background="black"
-      clipShape={{ type: "rect", cornerRadius: 10 }}>
-      {showPlayer.value
-        ? <AVPlayerView key={stream.value} player={player} pipStatus={pipStatus}
-            renderingMode="controller" showsPlaybackControls
-            frame={{ maxWidth: "infinity", height: 220 }} />
-        : null}
-      {showPlayer.value ? null : resolving.value || stream.value
-        ? <VStack spacing={8}>
-            <ProgressView />
-            <Text font="caption" foregroundStyle="rgba(255,255,255,0.75)">正在解析播放地址…</Text>
-          </VStack>
-        : <Button buttonStyle="plain" action={() => {
-            const safari = (globalThis as { Safari?: { present(url: string): Promise<void> } }).Safari
-            if (safari) void safari.present(`${BASE}${item.path}`)
-          }}>
-            <VStack spacing={8}>
-              <Image systemName="play.circle.fill" font="largeTitle" foregroundStyle="white" />
-              <Text foregroundStyle="white">在原站播放</Text>
-              <Text font="caption" foregroundStyle="rgba(255,255,255,0.75)">
-                {diag.value || "没探到直连流地址，点开用站内播放器看"}
-              </Text>
-            </VStack>
-          </Button>}
-    </ZStack>
-  }
-  return <VStack frame={{ maxWidth: "infinity", height: 220 }} background="black"
+  // 播放器固定挂载：拉到地址直接播，拉不到在播放器上显示状态
+  return <ZStack frame={{ maxWidth: "infinity", height: 220 }} background="black"
     clipShape={{ type: "rect", cornerRadius: 10 }}>
-    <Text foregroundStyle="white">播放器不可用</Text>
-  </VStack>
+    {player ? <AVPlayerView player={player} pipStatus={pipStatus}
+      renderingMode="controller" showsPlaybackControls
+      frame={{ maxWidth: "infinity", height: 220 }} /> : null}
+    {stream.value ? null
+      : <VStack spacing={8} frame={{ maxWidth: "infinity", height: 220 }}
+          background="rgba(0,0,0,0.55)">
+          {resolving.value ? <ProgressView /> : null}
+          <Text foregroundStyle="white">
+            {resolving.value ? "正在拉播放地址…" : "拉不到播放地址"}
+          </Text>
+          {!resolving.value && diag.value
+            ? <Text font="caption" foregroundStyle="rgba(255,255,255,0.75)">{diag.value}</Text>
+            : null}
+        </VStack>}
+  </ZStack>
 }
 
 const PROGRESS_KEY = "18mh.progress.v1"
@@ -1169,7 +1154,20 @@ function DetailView({ initial }: { initial: Item }) {
                         <Cover item={{ ...current, cover: data.cover }} height={158} />
                       </VStack>
                       <VStack alignment="leading" spacing={6}>
+                        <HStack spacing={8}>
                         <Text font="headline">{data.title}</Text>
+                        <Spacer />
+                        <Button buttonStyle="plain" action={() => {
+                          const safari = (globalThis as { Safari?: { present(url: string): Promise<void> } }).Safari
+                          if (safari) void safari.present(`${BASE}${current.path}`)
+                        }}>
+                          <HStack spacing={4} padding={{ horizontal: 12, vertical: 6 }}
+                            background="rgba(120,120,128,0.16)" clipShape="capsule">
+                            <Image systemName="safari" font="caption" />
+                            <Text font="caption">原站播放</Text>
+                          </HStack>
+                        </Button>
+                      </HStack>
                         {data.author
                           ? <Text font="subheadline" foregroundStyle={ACCENT}>{data.author}</Text>
                           : null}
@@ -1215,7 +1213,20 @@ function DetailView({ initial }: { initial: Item }) {
                               </Button>)}
                           </HStack>)}
                       </VStack> : null}
-                      <Text font="headline">{data.title}</Text>
+                      <HStack spacing={8}>
+                        <Text font="headline">{data.title}</Text>
+                        <Spacer />
+                        <Button buttonStyle="plain" action={() => {
+                          const safari = (globalThis as { Safari?: { present(url: string): Promise<void> } }).Safari
+                          if (safari) void safari.present(`${BASE}${current.path}`)
+                        }}>
+                          <HStack spacing={4} padding={{ horizontal: 12, vertical: 6 }}
+                            background="rgba(120,120,128,0.16)" clipShape="capsule">
+                            <Image systemName="safari" font="caption" />
+                            <Text font="caption">原站播放</Text>
+                          </HStack>
+                        </Button>
+                      </HStack>
                       {data.updated
                         ? <Text font="caption" foregroundStyle="secondaryLabel">
                             {`更新 ${data.updated}`}
@@ -1501,7 +1512,7 @@ function RootView() {
   return <NavigationStack>
     <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
       background="systemBackground" navigationContainerBackground="systemBackground"
-      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.20.4" : activeTab.title}
+      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.20.5" : activeTab.title}
       navigationBarTitleDisplayMode="inline"
       toolbar={{
         cancellationAction: <Button title="退出" action={() => dismiss()} />,
