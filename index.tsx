@@ -118,6 +118,7 @@ function cacheBase(url: string): string | null {
   return `${dir}/${hash.toString(16)}-${url.length}`
 }
 const IMAGE_EXTS = ["png", "jpg", "webp", "gif"]
+const diskMiss = new Set<string>()
 function sniffExt(bytes: Uint8Array): string {
   if (bytes[0] === 0x89 && bytes[1] === 0x50) return "png"
   if (bytes[0] === 0xff && bytes[1] === 0xd8) return "jpg"
@@ -126,20 +127,24 @@ function sniffExt(bytes: Uint8Array): string {
 }
 /** 同步查本地缓存，命中首帧直接显示（Image 需要正确扩展名识别类型）。 */
 function cachedFilePath(url: string): string | null {
+  if (diskMiss.has(url)) return null
   const base = cacheBase(url)
   if (!base || !runtime.FileManager?.existsSync) return null
   for (const ext of IMAGE_EXTS) {
     const path = `${base}.${ext}`
     try { if (runtime.FileManager.existsSync(path)) return path } catch { /* ignore */ }
   }
+  diskMiss.add(url)
   return null
 }
-function loadedFromPath(path: string): LoadedImage {
+function loadedFromPath(path: string, needSize = false): LoadedImage {
   let width = 0, height = 0
-  try {
-    const image = runtime.UIImage?.fromFile?.(path)
-    if (image) { width = image.width; height = image.height }
-  } catch { /* size only needed for reader aspect ratio */ }
+  if (needSize) {
+    try {
+      const image = runtime.UIImage?.fromFile?.(path)
+      if (image) { width = image.width; height = image.height }
+    } catch { /* size only needed for reader aspect ratio */ }
+  }
   return { path, width, height }
 }
 let cacheDirReady: Promise<void> | null = null
@@ -156,6 +161,7 @@ function ensureCacheDir(): Promise<void> {
 }
 async function clearImageCache(): Promise<void> {
   imageCache.clear()
+  diskMiss.clear()
   const dir = cacheDir()
   if (dir && runtime.FileManager) {
     try { await runtime.FileManager.remove(dir) } catch { /* already gone */ }
@@ -163,12 +169,32 @@ async function clearImageCache(): Promise<void> {
   cacheDirReady = null
 }
 
-async function loadImage(url: string): Promise<LoadedImage | null> {
+let decryptActive = 0
+const decryptWaiters: (() => void)[] = []
+async function decryptImage(url: string, bytes: Uint8Array): Promise<Uint8Array> {
+  if (decryptActive >= 3) await new Promise<void>(resolve => decryptWaiters.push(resolve))
+  decryptActive++
+  try {
+    return runtime.Thread
+      ? await runtime.Thread.runInBackground(() => decodeSiteImage(url, bytes))
+      : decodeSiteImage(url, bytes)
+  } finally {
+    decryptActive--
+    decryptWaiters.shift()?.()
+  }
+}
+
+async function loadImage(url: string, needSize = false): Promise<LoadedImage | null> {
   const cached = imageCache.get(url)
-  if (cached) return cached
+  if (cached && (!needSize || cached.width > 0)) return cached
+  if (cached && needSize) {
+    const sized = loadedFromPath(cached.path, true)
+    imageCache.set(url, sized)
+    return sized
+  }
   const onDisk = cachedFilePath(url)
   if (onDisk) {
-    const loaded = loadedFromPath(onDisk)
+    const loaded = loadedFromPath(onDisk, needSize)
     imageCache.set(url, loaded)
     return loaded
   }
@@ -187,16 +213,15 @@ async function loadImage(url: string): Promise<LoadedImage | null> {
       }).data()
       const bytes = data.toUint8Array()
       if (!bytes) return null
-      // 解密是纯计算，放后台线程，不占主线程。
-      const plain = runtime.Thread
-        ? await runtime.Thread.runInBackground(() => decodeSiteImage(url, bytes))
-        : decodeSiteImage(url, bytes)
+      // 解密是纯计算，放后台线程，不占主线程；并发封顶 3，避免抢满 CPU。
+      const plain = await decryptImage(url, bytes)
       const base = cacheBase(url)
       if (!base || !runtime.FileManager) return null
       const path = `${base}.${sniffExt(plain)}`
       await ensureCacheDir()
       await runtime.FileManager.writeAsBytes(path, plain)
-      const loaded = loadedFromPath(path)
+      diskMiss.delete(url)
+      const loaded = loadedFromPath(path, needSize)
       imageCache.set(url, loaded)
       return loaded
     } catch {
@@ -229,14 +254,14 @@ function ImagePlaceholder({ height, failed }: { height: number; failed?: boolean
 
 /** 懒加载图片：滑到眼前才下，本地有缓存首帧直接显示，显示走 filePath。 */
 function RemoteImage({ url, height }: { url: string; height?: number }) {
-  const initial = imageCache.get(url)
+  const initial = useMemo(() => imageCache.get(url)
     ?? (() => {
       const path = cachedFilePath(url)
       if (!path) return null
-      const loaded = loadedFromPath(path)
+      const loaded = loadedFromPath(path, !height)
       imageCache.set(url, loaded)
       return loaded
-    })()
+    })(), [url])
   const image = useObservable<LoadedImage | null>(initial)
   const failed = useObservable(false)
   useEffect(() => {
@@ -244,7 +269,7 @@ function RemoteImage({ url, height }: { url: string; height?: number }) {
     let alive = true
     const timer = setTimeout(() => {
       if (!alive) return
-      void loadImage(url).then(loaded => {
+      void loadImage(url, !height).then(loaded => {
         if (!alive) return
         if (loaded) image.setValue(loaded)
         else failed.setValue(true)
@@ -256,7 +281,7 @@ function RemoteImage({ url, height }: { url: string; height?: number }) {
   if (!image.value && failed.value) {
     return <Button buttonStyle="plain" action={() => {
       failed.setValue(false)
-      void loadImage(url).then(loaded => {
+      void loadImage(url, !height).then(loaded => {
         if (loaded) image.setValue(loaded)
         else failed.setValue(true)
       })
@@ -949,7 +974,7 @@ function RootView() {
   return <NavigationStack>
     <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
       background="systemBackground" navigationContainerBackground="systemBackground"
-      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.4.3" : activeTab.title}
+      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.4.4" : activeTab.title}
       navigationBarTitleDisplayMode="inline"
       toolbar={{
         cancellationAction: <Button title="退出" action={() => dismiss()} />,
