@@ -895,14 +895,14 @@ function VideoBlock({ item, detail }: { item: Item; detail: Detail }) {
     else { player.play(); setPlaying(true) }
   }
 
-  return <ZStack frame={{ maxWidth: "infinity", height: 220 }}
+  return <ZStack frame={{ width: (runtime.Device?.screen.width ?? 390) - 28, height: 220 }}
     background={{ style: "black", shape: { type: "rect", cornerRadius: 10 } }}
     clipShape={{ type: "rect", cornerRadius: 10 }}>
     {player
       ? <AVPlayerView player={player} pipStatus={pipStatus}
           renderingMode="controller" showsPlaybackControls
           frame={{ maxWidth: "infinity", maxHeight: "infinity" }} />
-      : <VStack spacing={8}>
+      : <VStack spacing={8} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}>
           {resolving.value ? <ProgressView progressViewStyle="circular" tint="white" /> : null}
           <Text foregroundStyle="white">
             {error || (resolving.value ? "正在拉播放地址…" : "拉不到播放地址")}
@@ -1565,7 +1565,7 @@ function RootView() {
   return <NavigationStack>
     <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
       background="systemBackground" navigationContainerBackground="systemBackground"
-      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.20.10" : activeTab.title}
+      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.20.11" : activeTab.title}
       navigationBarTitleDisplayMode="inline"
       toolbar={{
         cancellationAction: <Button title="退出" action={() => dismiss()} />,
