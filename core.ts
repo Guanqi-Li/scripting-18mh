@@ -25,6 +25,7 @@ export type Detail = {
   tags: string[]
   chapters: Chapter[]
   stream: string
+  playScript: string
   recommend: Item[]
   notFound: boolean
 }
@@ -268,13 +269,20 @@ export function parseDetail(html: string, base: string, self: Item): Detail {
     .replace(/\\\//g, "/")
     .match(/https?:\/\/[^\s"'<>]+\.(?:m3u8|mp4)(?:\?[^\s"'<>]*)?/i)
   const stream = streamMatch ? decodeEntities(streamMatch[0]) : ""
+  // 视频播放地址藏在混淆脚本里：解包后是 /videos/detail_play.js?id=..&img=..&u=..
+  let playScript = ""
+  for (const packed of html.matchAll(/eval\(function\(p,a,c,k,e,d\)[\s\S]*?\.split\('\|'\)[^)]*\)\)/g)) {
+    const code = unpackPacked(packed[0])
+    const found = code.match(/\/videos\/detail_play\.js\?[^"']+/)
+    if (found) { playScript = decodeEntities(found[0]); break }
+  }
 
   const recommend = parseCards(html, base)
     .filter(card => !(card.kind === self.kind && card.id === self.id))
     .slice(0, 9)
 
   const author = html.match(/"author"\s*:\s*\{[^}]*"name"\s*:\s*"([^"]+)"/)?.[1]?.trim() ?? ""
-  return { title, cover, intro, status, updated, author, tags, chapters, stream, recommend, notFound }
+  return { title, cover, intro, status, updated, author, tags, chapters, stream, playScript, recommend, notFound }
 }
 
 /** 漫画阅读页：竖向连续图片，过滤站内静态图与广告图。 */
@@ -373,4 +381,33 @@ export function parseTagGroups(html: string, kind: string): TagGroup[] {
     if (tags.length) groups.push({ title: titles[i], tags })
   }
   return groups
+}
+
+/** 解 Dean Edwards packer 混淆（站点播放器脚本用），不执行代码，只做词表替换。 */
+export function unpackPacked(source: string): string {
+  const match = source.match(/\('((?:[^'\\]|\\.)*)',(\d+),(\d+),'((?:[^'\\]|\\.)*)'\.split\('\|'\)/)
+  if (!match) return ""
+  const unescape = (text: string) => text
+    .replace(/\\'/g, "'").replace(/\\"/g, '"').replace(/\\\\/g, "\\")
+  let payload = unescape(match[1])
+  const radix = Number(match[2])
+  let count = Number(match[3])
+  const words = unescape(match[4]).split("|")
+  const encode = (n: number): string =>
+    (n < radix ? "" : encode(Math.floor(n / radix))) +
+    ((n %= radix) > 35 ? String.fromCharCode(n + 29) : n.toString(36))
+  while (count--) {
+    if (words[count]) {
+      payload = payload.replace(new RegExp(`\\b${encode(count)}\\b`, "g"), words[count])
+    }
+  }
+  return payload
+}
+
+/** detail_play.js 解包后取 data-url（/media/m3u8?url=... 播放列表地址）。 */
+export function parsePlayUrl(js: string): string {
+  const code = unpackPacked(js)
+  const match = code.match(/setAttribute\('data-url',\s*"([^"]+)"/)
+    ?? code.match(/'data-url',\s*"([^"]+)"/)
+  return match ? decodeEntities(match[1]) : ""
 }

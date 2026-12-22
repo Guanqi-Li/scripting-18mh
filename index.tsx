@@ -50,7 +50,7 @@ const fadeTransition = () => {
 import {
   Chapter, Detail, Item, Kind, KIND_LABEL,
   parseCards, parseComicImages, parseFilters, parseTagGroups, parseDetail, parseHome, parseNovelText,
-  parseTotalPages,
+  parsePlayUrl, parseTotalPages,
 } from "./core"
 import { decodeSiteImageAsync } from "./aes"
 import { decryptorHtml, readerHtml } from "./reader"
@@ -805,12 +805,28 @@ function HomePage({ active, epoch }: { active: boolean; epoch: number }) {
 
 function VideoBlock({ item, detail }: { item: Item; detail: Detail }) {
   const player = useMemo(() => (runtime.AVPlayer ? new runtime.AVPlayer() : null), [])
+  const stream = useObservable(detail.stream)
+  const resolving = useObservable(!!detail.playScript && !detail.stream)
   useEffect(() => {
-    if (detail.stream && player) player.setSource(detail.stream)
+    let alive = true
+    if (!detail.stream && detail.playScript) {
+      void (async () => {
+        try {
+          const js = await fetchHtml(detail.playScript)
+          const playUrl = parsePlayUrl(js)
+          if (alive && playUrl) stream.setValue(`${BASE}${playUrl}`)
+        } catch { /* fall back to site player */ }
+        if (alive) resolving.setValue(false)
+      })()
+    }
+    return () => { alive = false }
+  }, [detail.playScript])
+  useEffect(() => {
+    if (stream.value && player) player.setSource(stream.value)
     return () => { try { player?.dispose() } catch { /* already gone */ } }
-  }, [detail.stream])
+  }, [stream.value])
 
-  if (detail.stream && player) {
+  if (stream.value && player) {
     return <VideoPlayer player={player} frame={{ maxWidth: "infinity", height: 220 }}
       background="black" clipShape={{ type: "rect", cornerRadius: 10 }} />
   }
@@ -821,11 +837,13 @@ function VideoBlock({ item, detail }: { item: Item; detail: Detail }) {
     <VStack frame={{ maxWidth: "infinity", height: 220 }} background="black"
       clipShape={{ type: "rect", cornerRadius: 10 }}>
       <VStack spacing={8}>
-        <Image systemName="play.circle.fill" font="largeTitle" foregroundStyle="white" />
-        <Text foregroundStyle="white">在原站播放</Text>
-        <Text font="caption" foregroundStyle="rgba(255,255,255,0.75)">
-          没探到直连流地址，点开用站内播放器看
-        </Text>
+        {resolving.value ? <ProgressView /> : <>
+          <Image systemName="play.circle.fill" font="largeTitle" foregroundStyle="white" />
+          <Text foregroundStyle="white">在原站播放</Text>
+          <Text font="caption" foregroundStyle="rgba(255,255,255,0.75)">
+            没探到直连流地址，点开用站内播放器看
+          </Text>
+        </>}
       </VStack>
     </VStack>
   </Button>
@@ -1408,7 +1426,7 @@ function RootView() {
   return <NavigationStack>
     <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
       background="systemBackground" navigationContainerBackground="systemBackground"
-      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.18.1" : activeTab.title}
+      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.19.0" : activeTab.title}
       navigationBarTitleDisplayMode="inline"
       toolbar={{
         cancellationAction: <Button title="退出" action={() => dismiss()} />,
