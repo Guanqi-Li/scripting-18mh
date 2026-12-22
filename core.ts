@@ -1,0 +1,272 @@
+// 18mh.net 页面解析。只提取内容本身的链接（/detail/、章节、阅读图），
+// 广告横幅、弹窗、外链推广因为不带这些链接结构，天然不会被带进来。
+
+export type Kind = "comic" | "novel" | "cartoon" | "drama" | "mv"
+
+export type Item = {
+  kind: Kind
+  id: string
+  title: string
+  cover: string
+  badge: string
+  meta: string
+  path: string
+}
+
+export type Chapter = { n: number; label: string; path: string }
+
+export type Detail = {
+  title: string
+  cover: string
+  intro: string
+  status: string
+  updated: string
+  tags: string[]
+  chapters: Chapter[]
+  stream: string
+  recommend: Item[]
+  notFound: boolean
+}
+
+export const KIND_LABEL: Record<Kind, string> = {
+  comic: "漫画", cartoon: "动漫", drama: "短剧", novel: "小说", mv: "视频",
+}
+
+export function decodeEntities(text: string): string {
+  return text
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#0?39;|&apos;/gi, "'")
+    .replace(/&#(\d+);/g, (_, code) => String.fromCodePoint(Number(code)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, code) => String.fromCodePoint(parseInt(code, 16)))
+}
+
+export function stripTags(html: string): string {
+  return decodeEntities(
+    html
+      .replace(/<script[\s\S]*?<\/script>/gi, " ")
+      .replace(/<style[\s\S]*?<\/style>/gi, " ")
+      .replace(/<br\s*\/?>/gi, "\n")
+      .replace(/<\/(p|div|li|h\d|span|a)>/gi, "\n")
+      .replace(/<[^>]+>/g, " "),
+  )
+    .split("\n")
+    .map(line => line.replace(/\s+/g, " ").trim())
+    .filter(Boolean)
+    .join("\n")
+}
+
+export function absolute(url: string, base: string): string {
+  const clean = decodeEntities(url).trim().replace(/\\\//g, "/")
+  if (!clean) return ""
+  if (/^https?:\/\//i.test(clean)) return clean
+  if (clean.startsWith("//")) return `https:${clean}`
+  return `${base.replace(/\/$/, "")}/${clean.replace(/^\//, "")}`
+}
+
+function attr(tag: string, name: string): string {
+  const match = tag.match(new RegExp(`${name}\\s*=\\s*["']([^"']*)["']`, "i"))
+  return match ? decodeEntities(match[1]).trim() : ""
+}
+
+function isJunkImage(url: string): boolean {
+  return !url || /loading|logo|mascot|avatar|icon|qrcode|banner|static\/frontend/i.test(url)
+}
+
+function imageFromChunk(chunk: string, base: string): { cover: string; alt: string } {
+  const tags = chunk.match(/<img\b[^>]*>/gi) ?? []
+  for (const tag of tags) {
+    const candidates = ["data-src", "data-original", "data-lazy-src", "src"]
+      .map(name => attr(tag, name))
+      .filter(Boolean)
+    const cover = candidates.find(url => !isJunkImage(url))
+    if (cover) return { cover: absolute(cover, base), alt: attr(tag, "alt") }
+  }
+  return { cover: "", alt: "" }
+}
+
+const BADGE = /^(连载中|已完结|完结|更新中)$|^\d{1,2}:\d{2}(:\d{2})?$|^第\s*\d+\s*[集话章]$/
+const NOISE = /^[\d.,]+[MKmk万]?$|^\d+\s*(小时|分钟|天|周|个月|年)前$|^(喜欢|观看|收藏|分享|评论|评分|广告|热门|最新|全部)$/
+
+function pickTitle(candidates: string[]): string {
+  const usable = candidates
+    .map(text => text.replace(/\s+/g, " ").trim())
+    .filter(text => text.length >= 2 && !BADGE.test(text) && !NOISE.test(text) && !text.includes("广告"))
+  usable.sort((a, b) => b.length - a.length)
+  return usable[0] ?? ""
+}
+
+/** 从列表/首页/搜索页 HTML 里提取内容卡片，按出现顺序去重。 */
+export function parseCards(html: string, base: string): Item[] {
+  const anchorRe = /<a\b[^>]*href=["']([^"']*?\/(comic|novel|mv|cartoon|drama)\/detail\/(\d+)[^"']*)["'][^>]*>([\s\S]*?)<\/a>/gi
+  const matches = [...html.matchAll(anchorRe)]
+  const order: string[] = []
+  const byKey = new Map<string, Item & { titles: string[]; metas: string[] }>()
+
+  matches.forEach((match, index) => {
+    const [, href, kindRaw, id, inner] = match
+    const kind = kindRaw as Kind
+    const key = `${kind}/${id}`
+    const start = match.index ?? 0
+    // 卡片信息（封面、标题、标签）散布在指向同一详情的几个链接周围，
+    // 取到下一个不同条目链接之前的一段作为这一张卡片的范围。
+    let end = Math.min(html.length, start + 3000)
+    for (let next = index + 1; next < matches.length; next++) {
+      const nextKey = `${matches[next][2]}/${matches[next][3]}`
+      if (nextKey !== key) {
+        end = Math.min(end, matches[next].index ?? end)
+        break
+      }
+    }
+    const chunk = html.slice(start, end)
+    let item = byKey.get(key)
+    if (!item) {
+      item = {
+        kind, id, title: "", cover: "", badge: "", meta: "",
+        path: `/${kind}/detail/${id}`, titles: [], metas: [],
+      }
+      byKey.set(key, item)
+      order.push(key)
+    }
+    const { cover, alt } = imageFromChunk(chunk, base)
+    if (cover && !item.cover) item.cover = cover
+    if (alt) item.titles.push(alt)
+    const titleAttr = attr(match[0].slice(0, match[0].indexOf(">") + 1), "title")
+    if (titleAttr) item.titles.push(titleAttr)
+    for (const line of stripTags(chunk).split("\n")) {
+      if (BADGE.test(line)) {
+        if (!item.badge) item.badge = line
+      } else if (line.length >= 2 && line.length <= 60 && !NOISE.test(line)) {
+        item.titles.push(line)
+        if (line.length <= 12) item.metas.push(line)
+      }
+    }
+    void href
+    void inner
+  })
+
+  return order
+    .map(key => byKey.get(key)!)
+    .map(item => {
+      const title = pickTitle(item.titles)
+      const meta = [...new Set(item.metas)]
+        .filter(line => line !== title && !title.includes(line))
+        .slice(0, 3)
+        .join(" · ")
+      return {
+        kind: item.kind, id: item.id, title: title || `${KIND_LABEL[item.kind]} ${item.id}`,
+        cover: item.cover, badge: item.badge, meta, path: item.path,
+      }
+    })
+    .filter(item => item.title && !item.title.includes("广告"))
+}
+
+/** 首页按网站顺序分区块：漫画 → 小说 → 视频（动漫/短剧有则随后）。 */
+export function parseHome(html: string, base: string): { kind: Kind; items: Item[] }[] {
+  const cards = parseCards(html, base)
+  const order: Kind[] = ["comic", "novel", "mv", "cartoon", "drama"]
+  return order
+    .map(kind => ({ kind, items: cards.filter(card => card.kind === kind).slice(0, 12) }))
+    .filter(section => section.items.length > 0)
+}
+
+export function parseTotalPages(html: string): number {
+  let total = 1
+  for (const match of html.matchAll(/\/page\/(\d+)/g)) {
+    total = Math.max(total, Number(match[1]))
+  }
+  return total
+}
+
+function metaContent(html: string, property: string): string {
+  const tag = html.match(new RegExp(`<meta[^>]+(?:property|name)=["']${property}["'][^>]*>`, "i"))?.[0]
+  return tag ? attr(tag, "content") : ""
+}
+
+export function parseDetail(html: string, base: string, self: Item): Detail {
+  const notFound = /页面不存在|404/.test(stripTags(html.slice(0, 4000)))
+  const h1 = stripTags(html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i)?.[1] ?? "")
+  const ogTitle = metaContent(html, "og:title").split("|")[0].trim()
+  const title = h1 || ogTitle || self.title
+  const cover = absolute(metaContent(html, "og:image"), base) || self.cover
+
+  let intro = ""
+  const introIndex = html.indexOf("作品简介")
+  if (introIndex >= 0) {
+    const rest = html.slice(introIndex + 4, introIndex + 6000)
+    const cut = rest.search(/章节目录|评论区|相关推荐|热门推荐|标签/)
+    intro = stripTags(cut > 0 ? rest.slice(0, cut) : rest)
+      .replace(/^[:：\s]+/, "")
+      .slice(0, 800)
+  }
+  if (!intro) intro = metaContent(html, "description").slice(0, 800)
+
+  const text = stripTags(html.slice(0, 20000))
+  const status = text.match(/连载中|已完结/)?.[0] ?? self.badge
+  const updated = text.match(/\d{4}-\d{2}-\d{2}/)?.[0] ?? ""
+
+  const tags: string[] = []
+  for (const match of html.matchAll(/<a\b[^>]*href=["'][^"']*\/tag\/[^"']*["'][^>]*>([\s\S]*?)<\/a>/gi)) {
+    const tag = stripTags(match[1]).trim()
+    if (tag && tag.length <= 16 && !tags.includes(tag)) tags.push(tag)
+    if (tags.length >= 12) break
+  }
+
+  const chapters: Chapter[] = []
+  const seen = new Set<number>()
+  const chapterRe = self.kind === "novel"
+    ? /<a\b[^>]*href=["']([^"']*\/novel_chapter\/\d+\/(\d+)\.html)["'][^>]*>([\s\S]*?)<\/a>/gi
+    : /<a\b[^>]*href=["']([^"']*\/comic\/chapter\/\d+\/(\d+))["'][^>]*>([\s\S]*?)<\/a>/gi
+  for (const match of html.matchAll(chapterRe)) {
+    const n = Number(match[2])
+    if (seen.has(n)) continue
+    seen.add(n)
+    const label = stripTags(match[3]).split("\n")[0]?.trim()
+      || (self.kind === "novel" ? `第 ${n} 章` : `第 ${n} 话`)
+    chapters.push({ n, label, path: absolute(match[1], base).replace(base, "") })
+  }
+  chapters.sort((a, b) => a.n - b.n)
+
+  const streamMatch = html
+    .replace(/\\\//g, "/")
+    .match(/https?:\/\/[^\s"'<>]+\.(?:m3u8|mp4)(?:\?[^\s"'<>]*)?/i)
+  const stream = streamMatch ? decodeEntities(streamMatch[0]) : ""
+
+  const recommend = parseCards(html, base)
+    .filter(card => !(card.kind === self.kind && card.id === self.id))
+    .slice(0, 9)
+
+  return { title, cover, intro, status, updated, tags, chapters, stream, recommend, notFound }
+}
+
+/** 漫画阅读页：竖向连续图片，过滤站内静态图与广告图。 */
+export function parseComicImages(html: string, base: string): string[] {
+  const images: string[] = []
+  for (const tag of html.match(/<img\b[^>]*>/gi) ?? []) {
+    const candidates = ["data-src", "data-original", "data-lazy-src", "src"]
+      .map(name => attr(tag, name))
+      .filter(Boolean)
+    const url = candidates.find(candidate =>
+      !isJunkImage(candidate) && /\.(jpe?g|png|webp|gif)(\?|$)/i.test(candidate))
+    if (!url) continue
+    const full = absolute(url, base)
+    if (!images.includes(full)) images.push(full)
+  }
+  return images
+}
+
+/** 小说阅读页：正文段落，过滤导航与推广文字。 */
+export function parseNovelText(html: string): string {
+  const paragraphs: string[] = []
+  for (const match of html.matchAll(/<p\b[^>]*>([\s\S]*?)<\/p>/gi)) {
+    const line = stripTags(match[1]).replace(/\n+/g, " ").trim()
+    if (line.length < 2) continue
+    if (/广告|上一章|下一章|返回目录|禁漫天堂|添加到主屏幕|APP下载/.test(line)) continue
+    paragraphs.push(line)
+  }
+  if (paragraphs.length) return paragraphs.join("\n\n")
+  return stripTags(html).slice(0, 20000)
+}
