@@ -10,14 +10,14 @@ export function readerHtml(data: {
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <style>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html,body{margin:0;padding:0;background:#fff;color:#222;font-family:-apple-system,sans-serif}
+html,body{margin:0;padding:0;scrollbar-width:none;background:#fff;color:#222;font-family:-apple-system,sans-serif}
 #pages{padding-top:env(safe-area-inset-top)}
 .page{position:relative;width:100%;min-height:55vh;background:#f4f4f5}
 .page img{display:block;width:100%;height:auto}
 .page .st{position:absolute;inset:0;display:flex;flex-direction:column;gap:10px;align-items:center;justify-content:center;color:#999;font-size:14px}
 .page.done{min-height:0;background:#fff}
 .page.done .st{display:none}
-.text{padding:calc(env(safe-area-inset-top) + 18px) 20px 8px;font-size:18px;line-height:1.9;white-space:pre-wrap;word-break:break-word}
+.text{padding:calc(env(safe-area-inset-top) + 14px) 20px 8px;font-size:18px;line-height:1.9;white-space:pre-wrap;word-break:break-word}
 .text h2{font-size:20px;margin:0 0 14px}
 .spin{width:26px;height:26px;border:3px solid #ddd;border-top-color:#e93d82;border-radius:50%;animation:r .8s linear infinite}
 @keyframes r{to{transform:rotate(360deg)}}
@@ -39,7 +39,7 @@ button{font:inherit;border:0;background:none;color:inherit}
 #pages.paged::-webkit-scrollbar{display:none}
 #pages.paged .page{flex:0 0 100vw;width:100vw;height:100dvh;min-height:0;scroll-snap-align:start;overflow-y:auto;display:flex;align-items:center}
 #pages.paged .page img{width:100%}
-#pages.paged .text{flex:0 0 100vw;width:100vw;height:100dvh;scroll-snap-align:start;overflow:hidden;padding-top:calc(env(safe-area-inset-top) + 64px)}
+#pages.paged .text{flex:0 0 100vw;width:100vw;height:100dvh;scroll-snap-align:start;overflow:hidden;padding:calc(env(safe-area-inset-top) + 14px) 20px 14px}
 body.paged #tail{display:none}
 #catalog{position:fixed;inset:0;z-index:20;background:#fff;display:none;flex-direction:column}
 #catalog.open{display:flex}
@@ -133,8 +133,9 @@ function appendChapter(idx,urls,text){
  var pages=$('pages');
  if(DATA.kind==='novel'){
   var paras=(text||'').split(/\\n\\n+/);
+  if(paras.length&&paras[0].replace(/\s+/g,'')===chapters[idx].label.replace(/\s+/g,''))paras.shift();
   if(mode==='paged'){
-   var perPage=Math.max(200,Math.floor((window.innerHeight-170)/34)*Math.floor((window.innerWidth-40)/18));
+   var perPage=Math.max(200,Math.floor((window.innerHeight-110)/34)*Math.floor((window.innerWidth-40)/18));
    var chunks=[],buf='';
    paras.forEach(function(p){
     while(p.length>perPage){if(buf){chunks.push(buf);buf=''}chunks.push(p.slice(0,perPage));p=p.slice(perPage)}
