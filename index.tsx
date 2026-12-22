@@ -1085,7 +1085,7 @@ function RootView() {
           animation={{
             animation: easeOut(0.28),
             value: TABS.findIndex(tab => tab.key === selection.value),
-          }} /> : null}
+          }} />}
       </ZStack>
     </VStack>
   </NavigationStack>
