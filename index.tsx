@@ -1,5 +1,5 @@
 import {
-  Button, GeometryReader, HStack, Image, LazyVGrid, Navigation,
+  Button, GeometryReader, HStack, Image, LazyVGrid, LazyVStack, Navigation,
   NavigationStack, ProgressView, Rectangle, Script, ScrollView,
   Spacer, Text, TextField, VideoPlayer, VStack, ZStack,
   useEffect, useMemo, useObservable, useRef, useState,
@@ -423,20 +423,11 @@ function Grid({ items, cols, showKind, onOpen }: {
   const columns = Array.from({ length: cols }, () => ({
     size: { type: "flexible" as const }, spacing: 10,
   }))
-  // 分段渲染：只渲染前 9 个，滑到段尾才展开下一段。没渲染的图不会加载。
-  const shown = useObservable(9)
-  const visible = items.slice(0, shown.value)
-  return <VStack spacing={10}>
-    <LazyVGrid columns={columns} alignment="leading" spacing={10}>
-      {visible.map(item =>
-        <Card key={`${item.kind}/${item.id}`} item={item} showKind={showKind}
-          onOpen={onOpen} />)}
-    </LazyVGrid>
-    {shown.value < items.length
-      ? <Text font="caption" foregroundStyle="secondaryLabel"
-          onAppear={() => shown.setValue(shown.value + 9)}>继续下滑加载</Text>
-      : null}
-  </VStack>
+  return <LazyVGrid columns={columns} alignment="leading" spacing={10}>
+    {items.map(item =>
+      <Card key={`${item.kind}/${item.id}`} item={item} showKind={showKind}
+        onOpen={onOpen} />)}
+  </LazyVGrid>
 }
 
 function StateView({ loading, error, empty, onRetry }: {
@@ -551,7 +542,7 @@ function ListPage({ tab, active, epoch }: {
 
   return <ScrollView scrollDismissesKeyboard="immediately"
     frame={{ maxWidth: "infinity", maxHeight: "infinity" }} background="systemBackground">
-    <VStack alignment="leading" spacing={12} padding={{ top: 12, leading: 12, trailing: 12, bottom: 110 }}>
+    <LazyVStack alignment="leading" spacing={12} padding={{ top: 12, leading: 12, trailing: 12, bottom: 110 }}>
       <StateView loading={loading.value} error={error.value}
         empty={!items.value.length} onRetry={() => void load(1, false)} />
       {items.value.length ? <>
@@ -559,7 +550,7 @@ function ListPage({ tab, active, epoch }: {
         <LoadMore loading={loading.value} hasMore={page.value < total.value}
           onLoad={() => void load(page.value + 1, true)} />
       </> : null}
-    </VStack>
+    </LazyVStack>
   </ScrollView>
 }
 
@@ -602,7 +593,7 @@ function HomePage({ active, epoch }: { active: boolean; epoch: number }) {
 
   return <ScrollView frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
     background="systemBackground">
-    <VStack alignment="leading" spacing={18} padding={{ top: 12, leading: 12, trailing: 12, bottom: 110 }}>
+    <LazyVStack alignment="leading" spacing={18} padding={{ top: 12, leading: 12, trailing: 12, bottom: 110 }}>
       <StateView loading={loading.value} error={error.value}
         empty={!sections.value.length} onRetry={() => void load()} />
       {sections.value.map(section =>
@@ -617,7 +608,7 @@ function HomePage({ active, epoch }: { active: boolean; epoch: number }) {
             cols={section.kind === "comic" || section.kind === "novel" ? 3 : 2}
             onOpen={item => void openDetail(item)} />
         </VStack>)}
-    </VStack>
+    </LazyVStack>
   </ScrollView>
 }
 
@@ -981,7 +972,7 @@ function SearchView() {
 
       <ScrollView scrollDismissesKeyboard="immediately"
         frame={{ maxWidth: "infinity", maxHeight: "infinity" }}>
-        <VStack alignment="leading" spacing={12}>
+        <LazyVStack alignment="leading" spacing={12}>
           {!searched.value && history.value.length ? <VStack alignment="leading" spacing={8}>
             <Text font="subheadline">历史记录</Text>
             <HStack spacing={8}>
@@ -1005,7 +996,7 @@ function SearchView() {
             <LoadMore loading={loading.value} hasMore={page.value < total.value}
               onLoad={() => void search(searched.value, kind.value, page.value + 1)} />
           </> : null}
-        </VStack>
+        </LazyVStack>
       </ScrollView>
     </VStack>
   </NavigationStack>
@@ -1063,7 +1054,7 @@ function RootView() {
   return <NavigationStack>
     <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
       background="systemBackground" navigationContainerBackground="systemBackground"
-      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.9.7" : activeTab.title}
+      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.9.8" : activeTab.title}
       navigationBarTitleDisplayMode="inline"
       toolbar={{
         cancellationAction: <Button title="退出" action={() => dismiss()} />,
