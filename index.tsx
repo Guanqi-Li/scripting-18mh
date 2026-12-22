@@ -805,7 +805,7 @@ function HomePage({ active, epoch }: { active: boolean; epoch: number }) {
 
 function VideoBlock({ item, detail }: { item: Item; detail: Detail }) {
   const player = useMemo(() => (runtime.AVPlayer ? new runtime.AVPlayer() : null), [])
-  const pipStatus = useObservable("idle")
+  const pipStatus = useObservable()
   const stream = useObservable(detail.stream)
   const resolving = useObservable(!!detail.playScript && !detail.stream)
   const diag = useObservable(detail.playScript ? "" : "详情页没解析到播放脚本")
@@ -836,6 +836,13 @@ function VideoBlock({ item, detail }: { item: Item; detail: Detail }) {
   }, [detail.playScript])
   useEffect(() => {
     if (stream.value && player) {
+      try {
+        const audio = (globalThis as { SharedAudioSession?: {
+          setCategory(c: string, o: string[]): Promise<void>; setActive(a: boolean): Promise<void>
+        } }).SharedAudioSession
+        void audio?.setCategory("playback", []).then(() => audio.setActive(true))
+      } catch { /* ignore */ }
+      player.onReadyToPlay = () => { try { player.play() } catch { /* ignore */ } }
       player.setSource(stream.value)
     }
   }, [stream.value])
@@ -1514,7 +1521,7 @@ function RootView() {
   return <NavigationStack>
     <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
       background="systemBackground" navigationContainerBackground="systemBackground"
-      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.20.6" : activeTab.title}
+      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.20.7" : activeTab.title}
       navigationBarTitleDisplayMode="inline"
       toolbar={{
         cancellationAction: <Button title="退出" action={() => dismiss()} />,
