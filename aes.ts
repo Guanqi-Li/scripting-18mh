@@ -191,7 +191,7 @@ export async function decodeSiteImageNative(url: string, bytes: Uint8Array): Pro
     if (!nativeCrypto) {
       nativeCrypto = import("node:crypto").catch(() => null)
     }
-    const crypto = await nativeCrypto as {
+    const crypto = await nativeCrypto as null | {
       createDecipheriv(algo: string, key: Uint8Array, iv: Uint8Array | null): {
         setAutoPadding(auto: boolean): void
         update(data: Uint8Array): Uint8Array
@@ -208,9 +208,12 @@ export async function decodeSiteImageNative(url: string, bytes: Uint8Array): Pro
     const out = new Uint8Array(head.length + tail.length)
     out.set(head)
     out.set(tail, head.length)
+    ;(globalThis as { __18mhNative?: string }).__18mhNative = "原生"
     if (isBnc) return out
     return isPlainImage(out) ? out : bytes
-  } catch {
+  } catch (error) {
+    ;(globalThis as { __18mhNative?: string }).__18mhNative =
+      `JS:${error instanceof Error ? error.message : String(error)}`
     return null
   }
 }

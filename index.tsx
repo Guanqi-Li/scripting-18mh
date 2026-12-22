@@ -296,10 +296,10 @@ async function loadImage(url: string, needSize = false): Promise<LoadedImage | n
 }
 
 function ImagePlaceholder({ height, failed }: { height: number; failed?: boolean }) {
-  return <ZStack frame={{ maxWidth: "infinity", height }}
+  return <ZStack frame={{ maxWidth: "infinity", height, alignment: "center" }}
     clipShape={{ type: "rect", cornerRadius: 8 }}>
     <Rectangle fill="secondarySystemBackground"
-      frame={{ maxWidth: "infinity", height }} />
+      frame={{ maxWidth: "infinity", height, alignment: "center" }} />
     <VStack spacing={4}>
       {failed
         ? <Image systemName="photo" foregroundStyle="secondaryLabel" font="title3" />
@@ -352,10 +352,10 @@ function RemoteImage({ url, height }: { url: string; height?: number }) {
   if (height) {
     return image.value.image
       ? <Image image={image.value.image} resizable scaleToFit
-          frame={{ maxWidth: "infinity", height }}
+          frame={{ maxWidth: "infinity", height, alignment: "center" }}
           clipShape={{ type: "rect", cornerRadius: 8 }} />
       : <Image key={image.value.path} filePath={image.value.path} resizable scaleToFit
-          frame={{ maxWidth: "infinity", height }}
+          frame={{ maxWidth: "infinity", height, alignment: "center" }}
           clipShape={{ type: "rect", cornerRadius: 8 }} />
   }
   const ratio = image.value.height > 0 ? image.value.width / image.value.height : 0.75
@@ -387,8 +387,8 @@ function Card({ item, showKind, onOpen }: {
       onOpen(item)
     }, 140)
   }}>
-    <VStack alignment="leading" spacing={5} padding={6}
-      frame={{ maxWidth: "infinity", alignment: "leading" }}
+    <VStack alignment="center" spacing={5} padding={6}
+      frame={{ maxWidth: "infinity", alignment: "center" }}
       background={pressed.value ? "rgba(120,120,128,0.25)" : "systemBackground"}
       clipShape={{ type: "rect", cornerRadius: 10 }}
       scaleEffect={pressed.value ? 0.96 : 1}
@@ -1041,7 +1041,7 @@ function RootView() {
   return <NavigationStack>
     <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
       background="systemBackground" navigationContainerBackground="systemBackground"
-      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.7.1" : activeTab.title}
+      navigationTitle={activeTab.key === "home" ? `禁漫天堂 1.7.2 ${(globalThis as { __18mhNative?: string }).__18mhNative ?? ""}` : activeTab.title}
       navigationBarTitleDisplayMode="inline"
       toolbar={{
         cancellationAction: <Button title="退出" action={() => dismiss()} />,
