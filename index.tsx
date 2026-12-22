@@ -18,7 +18,13 @@ const runtime = globalThis as {
   withAnimation?: (animation: Anim, body: () => void) => Promise<void>
   AVPlayer?: new () => {
     setSource(url: string): boolean
+    play(): void
+    pause(): void
+    stop(): void
     dispose(): void
+    rate: number
+    onReadyToPlay?: () => void
+    onError?: (message: string) => void
   }
   UIImage?: { fromData(data: unknown): { width: number; height: number } | null; fromFile?(path: string): ThumbImage | null }
   Data?: { fromUint8Array(bytes: Uint8Array): { toBase64String(): string }; fromBase64String?(b64: string): { toUint8Array(): Uint8Array | null } | null; fromJPEG?(image: ThumbImage, quality?: number): { toUint8Array(): Uint8Array | null } | null }
@@ -803,13 +809,30 @@ function HomePage({ active, epoch }: { active: boolean; epoch: number }) {
   </ScrollView>
 }
 
+function FullscreenPlayer({ player, pipStatus }: { player: unknown; pipStatus: unknown }) {
+  const dismiss = Navigation.useDismiss()
+  return <NavigationStack>
+    <ZStack frame={{ maxWidth: "infinity", maxHeight: "infinity" }} background="black"
+      navigationTitle="播放" navigationBarTitleDisplayMode="inline"
+      toolbar={{ cancellationAction: <Button title="关闭" action={() => dismiss()} /> }}>
+      <AVPlayerView player={player} pipStatus={pipStatus}
+        renderingMode="layer"
+        frame={{ maxWidth: "infinity", maxHeight: "infinity" }} />
+    </ZStack>
+  </NavigationStack>
+}
+
+// 播放方式照 JavBus 的 PlayerCard：layer 模式只画画面，setSource 成功后才把
+// player 放进 state 挂视图，控制条自绘（播放/暂停 + 全屏）。
 function VideoBlock({ item, detail }: { item: Item; detail: Detail }) {
-  const player = useMemo(() => (runtime.AVPlayer ? new runtime.AVPlayer() : null), [])
   const pipStatus = useObservable()
   const stream = useObservable(detail.stream)
   const resolving = useObservable(!!detail.playScript && !detail.stream)
   const diag = useObservable(detail.playScript ? "" : "详情页没解析到播放脚本")
-  const showPlayer = useObservable(false)
+  const [player, setPlayer] = useState<InstanceType<NonNullable<typeof runtime.AVPlayer>> | null>(null)
+  const [playing, setPlaying] = useState(false)
+  const [error, setError] = useState("")
+
   useEffect(() => {
     let alive = true
     if (!detail.stream && detail.playScript) {
@@ -834,39 +857,80 @@ function VideoBlock({ item, detail }: { item: Item; detail: Detail }) {
     }
     return () => { alive = false }
   }, [detail.playScript])
+
   useEffect(() => {
-    if (stream.value && player) {
+    if (!stream.value || !runtime.AVPlayer) return
+    let alive = true
+    const av = new runtime.AVPlayer()
+    av.onReadyToPlay = () => {
+      if (!alive) return
+      av.play()
+      setPlaying(true)
+    }
+    av.onError = message => { if (alive) setError(message || "播放失败") }
+    void (async () => {
       try {
         const audio = (globalThis as { SharedAudioSession?: {
           setCategory(c: string, o: string[]): Promise<void>; setActive(a: boolean): Promise<void>
         } }).SharedAudioSession
-        void audio?.setCategory("playback", []).then(() => audio.setActive(true))
+        await audio?.setCategory("playback", [])
+        await audio?.setActive(true)
       } catch { /* ignore */ }
-      player.onReadyToPlay = () => { try { player.play() } catch { /* ignore */ } }
-      player.setSource(stream.value)
+      if (!alive) return
+      if (!av.setSource(stream.value)) {
+        setError("没有可播放的地址")
+        return
+      }
+      setPlayer(av)
+    })()
+    return () => {
+      alive = false
+      setPlayer(null)
+      try { av.stop(); av.dispose() } catch { /* ignore */ }
     }
   }, [stream.value])
-  useEffect(() => () => {
-    try { player?.dispose() } catch { /* already gone */ }
-  }, [])
 
-  // 播放器固定挂载：拉到地址直接播，拉不到在播放器上显示状态
-  return <ZStack frame={{ maxWidth: "infinity", height: 220 }} background="black"
+  const togglePlay = () => {
+    if (!player) return
+    if (player.rate > 0) { player.pause(); setPlaying(false) }
+    else { player.play(); setPlaying(true) }
+  }
+
+  return <ZStack frame={{ maxWidth: "infinity", height: 220 }}
+    background={{ style: "black", shape: { type: "rect", cornerRadius: 10 } }}
     clipShape={{ type: "rect", cornerRadius: 10 }}>
-    {player ? <AVPlayerView key={stream.value || "empty"} player={player} pipStatus={pipStatus}
-      renderingMode="controller" showsPlaybackControls
-      frame={{ maxWidth: "infinity", height: 220 }} /> : null}
-    {stream.value ? null
-      : <VStack spacing={8} frame={{ maxWidth: "infinity", height: 220 }}
-          background="rgba(0,0,0,0.55)">
-          {resolving.value ? <ProgressView /> : null}
+    {player
+      ? <AVPlayerView player={player} pipStatus={pipStatus}
+          renderingMode="layer"
+          frame={{ maxWidth: "infinity", maxHeight: "infinity" }} />
+      : <VStack spacing={8}>
+          {resolving.value ? <ProgressView progressViewStyle="circular" tint="white" /> : null}
           <Text foregroundStyle="white">
-            {resolving.value ? "正在拉播放地址…" : "拉不到播放地址"}
+            {error || (resolving.value ? "正在拉播放地址…" : "拉不到播放地址")}
           </Text>
           {!resolving.value && diag.value
             ? <Text font="caption" foregroundStyle="rgba(255,255,255,0.75)">{diag.value}</Text>
             : null}
         </VStack>}
+    {player ? <VStack frame={{ maxWidth: "infinity", maxHeight: "infinity", alignment: "bottom" }}>
+      <HStack spacing={12} padding={{ horizontal: 12, vertical: 8 }}
+        background="rgba(0,0,0,0.45)">
+        <Button buttonStyle="plain" action={togglePlay}>
+          <Image systemName={playing ? "pause.fill" : "play.fill"}
+            foregroundStyle="white" font="title3" />
+        </Button>
+        <Spacer />
+        <Button buttonStyle="plain" action={() => {
+          void Navigation.present({
+            element: <FullscreenPlayer player={player} pipStatus={pipStatus} />,
+            modalPresentationStyle: "fullScreen",
+          })
+        }}>
+          <Image systemName="arrow.up.left.and.arrow.down.right"
+            foregroundStyle="white" font="title3" />
+        </Button>
+      </HStack>
+    </VStack> : null}
   </ZStack>
 }
 
@@ -1521,7 +1585,7 @@ function RootView() {
   return <NavigationStack>
     <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
       background="systemBackground" navigationContainerBackground="systemBackground"
-      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.20.7" : activeTab.title}
+      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.20.8" : activeTab.title}
       navigationBarTitleDisplayMode="inline"
       toolbar={{
         cancellationAction: <Button title="退出" action={() => dismiss()} />,
