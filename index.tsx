@@ -1294,7 +1294,9 @@ function DetailView({ initial }: { initial: Item }) {
                     background="#F43F5E" clipShape={{ type: "rect", cornerRadius: 14 }}>
                     <Spacer />
                     <Image systemName="play.fill" foregroundStyle="white" />
-                    <Text font="headline" foregroundStyle="white">{readProgress(current) ? "继续阅读" : "开始阅读"}</Text>
+                    <Text font="headline" foregroundStyle="white">{readProgress(current)
+                      ? `继续阅读 · ${chapters.find(entry => entry.n === readProgress(current))?.label ?? `第 ${readProgress(current)} ${current.kind === "novel" ? "章" : "话"}`}`
+                      : "开始阅读"}</Text>
                     <Spacer />
                   </HStack>
                 </Button> : null}
@@ -1539,7 +1541,7 @@ function RootView() {
   return <NavigationStack>
     <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
       background="systemBackground" navigationContainerBackground="systemBackground"
-      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.21.4" : activeTab.title}
+      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.21.5" : activeTab.title}
       navigationBarTitleDisplayMode="inline"
       toolbar={{
         cancellationAction: <Button title="退出" action={() => dismiss()} />,
