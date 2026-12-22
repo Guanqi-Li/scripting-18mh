@@ -342,7 +342,6 @@ function RemoteImage({ url, height, enabled = true }: { url: string; height?: nu
       })
     }, 250)
   }
-  useEffect(() => { if (enabled) startLoad() }, [enabled])
   function cancelLoad() {
     if (timer.current) {
       clearTimeout(timer.current)
@@ -755,6 +754,21 @@ function VideoBlock({ item, detail }: { item: Item; detail: Detail }) {
   </Button>
 }
 
+const PROGRESS_KEY = "18mh.progress.v1"
+function saveProgress(item: Item, chapter: Chapter) {
+  try {
+    const all = JSON.parse(Storage.get(PROGRESS_KEY) ?? "{}")
+    all[`${item.kind}:${item.id}`] = chapter.n
+    Storage.set(PROGRESS_KEY, JSON.stringify(all))
+  } catch { /* ignore */ }
+}
+function readProgress(item: Item): number {
+  try {
+    const all = JSON.parse(Storage.get(PROGRESS_KEY) ?? "{}")
+    return Number(all[`${item.kind}:${item.id}`] ?? 0)
+  } catch { return 0 }
+}
+
 function ReaderView({ item, chapters, chapter, onChapter }: {
   item: Item
   chapters: Chapter[]
@@ -789,7 +803,7 @@ function ReaderView({ item, chapters, chapter, onChapter }: {
     }
   }
 
-  useEffect(() => { void load() }, [chapter.path])
+  useEffect(() => { saveProgress(item, chapter); void load() }, [chapter.path])
 
   const index = chapters.findIndex(entry => entry.n === chapter.n)
   const prev = index > 0 ? chapters[index - 1] : null
@@ -807,16 +821,62 @@ function ReaderView({ item, chapters, chapter, onChapter }: {
             {text.value}
           </Text>
         : null}
-      {(images.value.length || text.value) ? <HStack spacing={10} padding={14}>
-        <Button title="上一章" buttonStyle="bordered" disabled={!prev}
-          frame={{ maxWidth: "infinity", height: 42 }}
-          action={() => { if (prev) onChapter(prev) }} />
-        <Button title="下一章" buttonStyle="borderedProminent" disabled={!next}
-          frame={{ maxWidth: "infinity", height: 42 }}
-          action={() => { if (next) onChapter(next) }} />
-      </HStack> : null}
+      {(images.value.length || text.value) ? <VStack spacing={10} padding={14}>
+        {next ? <Text font="footnote" foregroundStyle="secondaryLabel"
+          frame={{ maxWidth: "infinity", alignment: "center" }}
+          onAppear={() => { if (next) onChapter(next) }}>正在进入下一章…</Text>
+          : <Text font="footnote" foregroundStyle="secondaryLabel"
+            frame={{ maxWidth: "infinity", alignment: "center" }}>已经是最后一章</Text>}
+        <HStack spacing={10}>
+          <Button title="上一章" buttonStyle="bordered" disabled={!prev}
+            frame={{ maxWidth: "infinity", height: 42 }}
+            action={() => { if (prev) onChapter(prev) }} />
+          <Button title="目录" buttonStyle="bordered"
+            frame={{ maxWidth: "infinity", height: 42 }}
+            action={() => {
+              void Navigation.present({
+                element: <CatalogView chapters={chapters} current={chapter}
+                  onPick={entry => onChapter(entry)} />,
+                modalPresentationStyle: "fullScreen",
+              })
+            }} />
+          <Button title="下一章" buttonStyle="borderedProminent" disabled={!next}
+            frame={{ maxWidth: "infinity", height: 42 }}
+            action={() => { if (next) onChapter(next) }} />
+        </HStack>
+      </VStack> : null}
     </VStack>
   </ScrollView>
+}
+
+function CatalogView({ chapters, current, onPick }: {
+  chapters: Chapter[]; current: Chapter; onPick: (chapter: Chapter) => void
+}) {
+  const dismiss = Navigation.useDismiss()
+  return <NavigationStack>
+    <ScrollView frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
+      background="systemBackground" navigationTitle="目录"
+      navigationBarTitleDisplayMode="inline"
+      toolbar={{ cancellationAction: <Button title="关闭" action={() => dismiss()} /> }}>
+      <LazyVStack alignment="leading" spacing={8}
+        padding={{ top: 12, leading: 12, trailing: 12, bottom: 40 }}>
+        {chapters.map(entry =>
+          <Button key={entry.n} buttonStyle="plain" frame={{ maxWidth: "infinity" }}
+            action={() => { onPick(entry); dismiss() }}>
+            <HStack spacing={8} padding={{ horizontal: 12, vertical: 11 }}
+              frame={{ maxWidth: "infinity" }}
+              background={entry.n === current.n ? "rgba(244,63,94,0.12)" : "secondarySystemBackground"}
+              clipShape={{ type: "rect", cornerRadius: 10 }}>
+              <Text font="subheadline" lineLimit={1}
+                foregroundStyle={entry.n === current.n ? "#F43F5E" : "primary"}>
+                {entry.n === current.n ? `▶ ${entry.label}` : entry.label}
+              </Text>
+              <Spacer />
+            </HStack>
+          </Button>)}
+      </LazyVStack>
+    </ScrollView>
+  </NavigationStack>
 }
 
 function DetailView({ initial }: { initial: Item }) {
@@ -949,13 +1009,15 @@ function DetailView({ initial }: { initial: Item }) {
                 </VStack> : null}
 
                 {chapters.length ? <Button buttonStyle="plain" action={() => {
-                  animate(() => chapter.setValue(chapters[0]))
+                  const saved = readProgress(current)
+                  animate(() => chapter.setValue(
+                    chapters.find(entry => entry.n === saved) ?? chapters[0]))
                 }}>
                   <HStack spacing={8} frame={{ maxWidth: "infinity", height: 50 }}
                     background="#F43F5E" clipShape={{ type: "rect", cornerRadius: 14 }}>
                     <Spacer />
                     <Image systemName="play.fill" foregroundStyle="white" />
-                    <Text font="headline" foregroundStyle="white">开始阅读</Text>
+                    <Text font="headline" foregroundStyle="white">{readProgress(current) ? "继续阅读" : "开始阅读"}</Text>
                     <Spacer />
                   </HStack>
                 </Button> : null}
@@ -1204,7 +1266,7 @@ function RootView() {
   return <NavigationStack>
     <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
       background="systemBackground" navigationContainerBackground="systemBackground"
-      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.15.3" : activeTab.title}
+      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.16.0" : activeTab.title}
       navigationBarTitleDisplayMode="inline"
       toolbar={{
         cancellationAction: <Button title="退出" action={() => dismiss()} />,
