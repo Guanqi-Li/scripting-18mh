@@ -884,17 +884,20 @@ function DetailView({ initial }: { initial: Item }) {
                       </VStack>
                       <VStack alignment="leading" spacing={6}>
                         <Text font="headline">{data.title}</Text>
+                        {data.author
+                          ? <Text font="subheadline" foregroundStyle={ACCENT}>{data.author}</Text>
+                          : null}
                         {data.status
-                          ? <Text font="caption" foregroundStyle={ACCENT}>{data.status}</Text>
+                          ? <Text font="caption" foregroundStyle="secondaryLabel">{data.status}</Text>
                           : null}
                         {data.updated
                           ? <Text font="caption" foregroundStyle="secondaryLabel">
-                              {`更新 ${data.updated}`}
+                              {`${data.updated} 更新`}
                             </Text>
                           : null}
                         {chapters.length
-                          ? <Text font="caption" foregroundStyle="secondaryLabel">
-                              {`共 ${chapters.length} ${current.kind === "novel" ? "章" : "话"}`}
+                          ? <Text font="caption" foregroundStyle={ACCENT} lineLimit={2}>
+                              {chapters[chapters.length - 1].label}
                             </Text>
                           : null}
                       </VStack>
@@ -914,21 +917,31 @@ function DetailView({ initial }: { initial: Item }) {
                   {data.tags.join(" · ")}
                 </Text> : null}
 
-                {data.intro ? <VStack alignment="leading" spacing={6}>
+                {data.intro ? <VStack alignment="leading" spacing={8}
+                  padding={14} frame={{ maxWidth: "infinity" }}
+                  background="secondarySystemBackground"
+                  clipShape={{ type: "rect", cornerRadius: 14 }}>
                   <Text font="subheadline">作品简介</Text>
                   <Text font="subheadline" foregroundStyle="secondaryLabel">{data.intro}</Text>
                 </VStack> : null}
+
+                {chapters.length ? <Button buttonStyle="plain" action={() => {
+                  animate(() => chapter.setValue(chapters[0]))
+                }}>
+                  <HStack spacing={8} frame={{ maxWidth: "infinity", height: 50 }}
+                    background={ACCENT} clipShape={{ type: "rect", cornerRadius: 14 }}>
+                    <Spacer />
+                    <Image systemName="play.fill" foregroundStyle="white" />
+                    <Text font="headline" foregroundStyle="white">开始阅读</Text>
+                    <Spacer />
+                  </HStack>
+                </Button> : null}
 
                 {chapters.length ? <VStack alignment="leading" spacing={10}>
                   <HStack>
                     <Text font="subheadline">
                       {`章节目录（共 ${chapters.length} ${current.kind === "novel" ? "章" : "话"}）`}
                     </Text>
-                    <Spacer />
-                    <Button title="开始阅读" buttonStyle="borderedProminent"
-                      action={() => {
-                        animate(() => chapter.setValue(chapters[0]))
-                      }} />
                   </HStack>
                   {ranges > 1 ? <ScrollView axes="horizontal">
                     <HStack spacing={8}>
@@ -945,7 +958,7 @@ function DetailView({ initial }: { initial: Item }) {
                         </Button>)}
                     </HStack>
                   </ScrollView> : null}
-                  <LazyVGrid columns={chapterColumns} alignment="leading" spacing={8}>
+                  <VStack alignment="leading" spacing={8}>
                     {visibleChapters.map(entry =>
                       <Button key={entry.n} buttonStyle="plain"
                         frame={{ maxWidth: "infinity" }} action={() => {
@@ -955,25 +968,20 @@ function DetailView({ initial }: { initial: Item }) {
                           animate(() => chapter.setValue(entry))
                         }, 120)
                       }}>
-                        <Text font="caption" lineLimit={1} padding={{ vertical: 9 }}
-                          frame={{ maxWidth: "infinity", alignment: "center" }}
+                        <HStack spacing={8} padding={{ horizontal: 12, vertical: 11 }}
+                          frame={{ maxWidth: "infinity" }}
                           background={pressedChapter.value === entry.path
                             ? "rgba(120,120,128,0.3)" : "secondarySystemBackground"}
-                          clipShape={{ type: "rect", cornerRadius: 8 }}>
-                          {entry.label}
-                        </Text>
+                          clipShape={{ type: "rect", cornerRadius: 10 }}>
+                          <Text font="subheadline" lineLimit={1}>{entry.label}</Text>
+                          <Spacer />
+                          <Image systemName="chevron.right" font="caption"
+                            foregroundStyle="secondaryLabel" />
+                        </HStack>
                       </Button>)}
-                  </LazyVGrid>
+                  </VStack>
                 </VStack> : null}
 
-                {data.recommend.length ? <VStack alignment="leading" spacing={10}>
-                  <Text font="subheadline">热门推荐</Text>
-                  <Grid items={data.recommend} cols={3} showKind
-                    onOpen={next => {
-                      item.setValue(next)
-                      void load(next)
-                    }} />
-                </VStack> : null}
               </> : null}
             </VStack>
           </ScrollView>}
@@ -1163,7 +1171,7 @@ function RootView() {
   return <NavigationStack>
     <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
       background="systemBackground" navigationContainerBackground="systemBackground"
-      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.13.0" : activeTab.title}
+      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.14.0" : activeTab.title}
       navigationBarTitleDisplayMode="inline"
       toolbar={{
         cancellationAction: <Button title="退出" action={() => dismiss()} />,

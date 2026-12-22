@@ -21,6 +21,7 @@ export type Detail = {
   intro: string
   status: string
   updated: string
+  author: string
   tags: string[]
   chapters: Chapter[]
   stream: string
@@ -247,7 +248,8 @@ export function parseDetail(html: string, base: string, self: Item): Detail {
     .filter(card => !(card.kind === self.kind && card.id === self.id))
     .slice(0, 9)
 
-  return { title, cover, intro, status, updated, tags, chapters, stream, recommend, notFound }
+  const author = html.match(/"author"\s*:\s*\{[^}]*"name"\s*:\s*"([^"]+)"/)?.[1]?.trim() ?? ""
+  return { title, cover, intro, status, updated, author, tags, chapters, stream, recommend, notFound }
 }
 
 /** 漫画阅读页：竖向连续图片，过滤站内静态图与广告图。 */
