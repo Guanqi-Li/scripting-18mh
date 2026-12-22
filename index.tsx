@@ -984,6 +984,7 @@ function SearchView() {
       </ScrollView>
 
       <ScrollView scrollDismissesKeyboard="immediately"
+        onScrollPhaseChange={(_old: unknown, _next: unknown, ctx: { geometry: { contentOffset: { y: number } } }) => settledY.setValue(ctx.geometry.contentOffset.y)}
         frame={{ maxWidth: "infinity", maxHeight: "infinity" }}>
         <LazyVStack alignment="leading" spacing={12}>
           {!searched.value && history.value.length ? <VStack alignment="leading" spacing={8}>
