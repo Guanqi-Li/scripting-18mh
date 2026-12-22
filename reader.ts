@@ -259,7 +259,7 @@ document.addEventListener('pointerup',function(e){
 // 左边缘右滑返回目录：页面跟随手指，松手决定去留
 var edge=null;
 document.addEventListener('pointerdown',function(e){
- edge=e.clientX<28?{x:e.clientX,y:e.clientY,dx:0}:null},{capture:true});
+ edge=bars&&e.clientX<28?{x:e.clientX,y:e.clientY,dx:0}:null},{capture:true});
 document.addEventListener('pointermove',function(e){
  if(!edge)return;
  var dx=Math.max(0,e.clientX-edge.x);
@@ -283,7 +283,7 @@ document.addEventListener('pointerup',edgeEnd,{capture:true});
 document.addEventListener('pointercancel',edgeEnd,{capture:true});
 var edgeEl=$('edge');
 edgeEl.addEventListener('touchstart',function(e){
- var t=e.touches[0];edge={x:t.clientX,y:t.clientY,dx:0}},{passive:true});
+ var t=e.touches[0];edge=bars?{x:t.clientX,y:t.clientY,dx:0}:null},{passive:true});
 edgeEl.addEventListener('touchmove',function(e){
  if(!edge)return;
  var t=e.touches[0];
