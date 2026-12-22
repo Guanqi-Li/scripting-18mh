@@ -206,7 +206,7 @@ export function parseDetail(html: string, base: string, self: Item): Detail {
   const introIndex = html.indexOf("作品简介")
   if (introIndex >= 0) {
     const rest = html.slice(introIndex + 4, introIndex + 6000)
-    const cut = rest.search(/章节目录|评论区|相关推荐|热门推荐|标签/)
+    const cut = rest.search(/展开|开始阅读|评论评分|章节目录|评论区|相关推荐|热门推荐|目录/)
     intro = stripTags(cut > 0 ? rest.slice(0, cut) : rest)
       .replace(/^[:：\s]+/, "")
       .slice(0, 800)
@@ -231,9 +231,19 @@ export function parseDetail(html: string, base: string, self: Item): Detail {
     : /<a\b[^>]*href=["']([^"']*\/comic\/chapter\/\d+\/(\d+))["'][^>]*>([\s\S]*?)<\/a>/gi
   for (const match of html.matchAll(chapterRe)) {
     const n = Number(match[2])
-    if (seen.has(n)) continue
+    if (seen.has(n)) {
+      const existing = chapters.find(chapter => chapter.n === n)
+      const lines = stripTags(match[3]).split("\n").map(line => line.trim())
+        .filter(line => line && !/^\d{4}-\d{2}-\d{2}$/.test(line))
+      if (existing && !/^第/.test(existing.label) && lines.length) {
+        existing.label = lines.slice(0, 2).join(" ")
+      }
+      continue
+    }
     seen.add(n)
-    const label = stripTags(match[3]).split("\n")[0]?.trim()
+    const lines = stripTags(match[3]).split("\n").map(line => line.trim())
+      .filter(line => line && !/^\d{4}-\d{2}-\d{2}$/.test(line))
+    const label = lines.slice(0, 2).join(" ")
       || (self.kind === "novel" ? `第 ${n} 章` : `第 ${n} 话`)
     chapters.push({ n, label, path: absolute(match[1], base).replace(base, "") })
   }
