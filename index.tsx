@@ -1,7 +1,7 @@
 import {
   Button, HStack, Image, LazyVGrid, Navigation,
   NavigationStack, ProgressView, Rectangle, Script, ScrollView,
-  Spacer, Text, TextField, VideoPlayer, VStack,
+  Spacer, Text, TextField, VideoPlayer, VStack, ZStack,
   useEffect, useMemo, useObservable, useRef, useState,
 } from "scripting"
 
@@ -16,6 +16,7 @@ const runtime = globalThis as {
     setSource(url: string): boolean
     dispose(): void
   }
+  UIImage?: { fromData(data: unknown): { width: number; height: number } | null }
 }
 const easeOut = (duration: number): Anim | undefined => {
   try { return runtime.Animation?.easeOut(duration) } catch { return undefined }
@@ -55,14 +56,15 @@ function hideKeyboard() {
   } catch { /* never let keyboard handling break an action */ }
 }
 
+const REQUEST_HEADERS = {
+  "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1",
+  "Accept-Language": "zh-CN,zh;q=0.9",
+}
+
 async function fetchHtml(path: string): Promise<string> {
   const url = path.startsWith("http") ? path : `${BASE}${path}`
   const response = await fetch(url, {
-    headers: {
-      "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1",
-      "Referer": `${BASE}/`,
-      "Accept-Language": "zh-CN,zh;q=0.9",
-    },
+    headers: { ...REQUEST_HEADERS, "Referer": `${BASE}/` },
   })
   if (!response.ok) throw new Error(`站点返回 ${response.status}，稍后再试`)
   return await response.text()
@@ -84,25 +86,88 @@ const TABS: { key: TabKey; title: string; icon: string; path: string; cols: numb
 const pageCache = new Map<string, { items: Item[]; page: number; total: number }>()
 const homeCache: { sections: { kind: Kind; items: Item[] }[] } = { sections: [] }
 
+type LoadedImage = { width: number; height: number }
+const imageCache = new Map<string, LoadedImage>()
+const imageInflight = new Map<string, Promise<LoadedImage | null>>()
+let imageActive = 0
+const imageWaiters: (() => void)[] = []
+
+async function loadImage(url: string): Promise<LoadedImage | null> {
+  const cached = imageCache.get(url)
+  if (cached) return cached
+  const inflight = imageInflight.get(url)
+  if (inflight) return inflight
+  const task = (async () => {
+    if (imageActive >= 6) await new Promise<void>(resolve => imageWaiters.push(resolve))
+    imageActive++
+    try {
+      // 图片站多半校验 Referer，Image 的 imageUrl 带不了请求头，
+      // 所以自己 fetch 下来转 UIImage 显示（文档：UIImage.fromData）。
+      const response = await fetch(url, {
+        headers: { ...REQUEST_HEADERS, "Referer": `${BASE}/` },
+      })
+      if (!response.ok) return null
+      const data = await (response as { data(): Promise<unknown> }).data()
+      const image = runtime.UIImage?.fromData(data) ?? null
+      if (image) imageCache.set(url, image)
+      return image
+    } catch {
+      return null
+    } finally {
+      imageActive--
+      imageWaiters.shift()?.()
+      imageInflight.delete(url)
+    }
+  })()
+  imageInflight.set(url, task)
+  return task
+}
+
+function ImagePlaceholder({ height, failed }: { height: number; failed?: boolean }) {
+  return <ZStack frame={{ maxWidth: "infinity", height }}
+    clipShape={{ type: "rect", cornerRadius: 8 }}>
+    <Rectangle fill="secondarySystemBackground"
+      frame={{ maxWidth: "infinity", height }} />
+    {failed
+      ? <Image systemName="photo" foregroundStyle="secondaryLabel" font="title3" />
+      : <ProgressView />}
+  </ZStack>
+}
+
+/** 带 Referer 下载后显示的图片；height 给定则裁切填充，不给则按原比例。 */
+function RemoteImage({ url, height }: { url: string; height?: number }) {
+  const image = useObservable<LoadedImage | null>(imageCache.get(url) ?? null)
+  const failed = useObservable(false)
+  useEffect(() => {
+    if (image.value) return
+    let alive = true
+    void loadImage(url).then(loaded => {
+      if (!alive) return
+      if (loaded) image.setValue(loaded)
+      else failed.setValue(true)
+    })
+    return () => { alive = false }
+  }, [url])
+
+  if (!image.value) return <ImagePlaceholder height={height ?? 240} failed={failed.value} />
+  if (height) {
+    return <Image image={image.value} resizable scaleToFill
+      frame={{ maxWidth: "infinity", height }}
+      clipShape={{ type: "rect", cornerRadius: 8 }} />
+  }
+  const ratio = image.value.height > 0 ? image.value.width / image.value.height : 1
+  return <Image image={image.value} resizable scaleToFit
+    aspectRatio={{ value: ratio, contentMode: "fit" }}
+    frame={{ maxWidth: "infinity" }} />
+}
+
 function coverHeight(kind: Kind): number {
   return kind === "comic" || kind === "novel" ? 148 : 96
 }
 
 function Cover({ item, height }: { item: Item; height: number }) {
-  if (!item.cover) {
-    return <VStack frame={{ maxWidth: "infinity", height }}
-      background="secondarySystemBackground" clipShape={{ type: "rect", cornerRadius: 8 }}>
-      <Image systemName="photo" foregroundStyle="secondaryLabel" font="title3" />
-    </VStack>
-  }
-  return <Image imageUrl={item.cover} resizable scaleToFill
-    frame={{ maxWidth: "infinity", height }}
-    clipShape={{ type: "rect", cornerRadius: 8 }}
-    placeholder={
-      <VStack frame={{ maxWidth: "infinity", height }} background="secondarySystemBackground">
-        <ProgressView />
-      </VStack>
-    } />
+  if (!item.cover) return <ImagePlaceholder height={height} failed />
+  return <RemoteImage url={item.cover} height={height} />
 }
 
 /** 内容卡片：按下整块变暗 + 轻微缩小，松手打开详情。 */
@@ -402,14 +467,7 @@ function ReaderView({ item, chapters, chapter, onChapter }: {
       <StateView loading={loading.value} error={error.value}
         empty={!images.value.length && !text.value} onRetry={() => void load()} />
       {images.value.map(url =>
-        <Image key={url} imageUrl={url} resizable scaleToFit
-          frame={{ maxWidth: "infinity" }}
-          placeholder={
-            <VStack frame={{ maxWidth: "infinity", height: 240 }}
-              background="secondarySystemBackground">
-              <ProgressView />
-            </VStack>
-          } />)}
+        <RemoteImage key={url} url={url} />)}
       {text.value
         ? <Text font="headline" frame={{ maxWidth: "infinity", alignment: "leading" }}>
             {text.value}
@@ -758,7 +816,7 @@ function RootView() {
   return <NavigationStack>
     <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
       background="systemBackground" navigationContainerBackground="systemBackground"
-      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.1.0" : activeTab.title}
+      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.1.1" : activeTab.title}
       navigationBarTitleDisplayMode="inline"
       toolbar={{
         cancellationAction: <Button title="退出" action={() => dismiss()} />,
@@ -792,7 +850,7 @@ function RootView() {
       </VStack>
 
       <Rectangle fill="separator" frame={{ height: 0.5 }} />
-      <HStack spacing={0} padding={{ top: 6, bottom: 8 }} background="systemBackground">
+      <HStack spacing={0} padding={{ top: 4, bottom: 4 }} background="systemBackground">
         {TABS.map(tab => {
           const selected = selection.value === tab.key
           const pressed = pressedTab.value === tab.key
@@ -803,13 +861,13 @@ function RootView() {
               setTimeout(() => pressedTab.setValue(null), 220)
               animate(() => selection.setValue(tab.key))
             }}>
-            <VStack spacing={3} frame={{ maxWidth: "infinity", height: 46 }}
+            <VStack spacing={2} frame={{ maxWidth: "infinity", height: 38 }}
               scaleEffect={pressed ? 0.88 : 1}
               opacity={pressed ? 0.6 : 1}
               animation={{ animation: easeOut(0.15), value: pressed }}>
-              <Image systemName={tab.icon} font="title3"
+              <Image systemName={tab.icon} font="footnote" imageScale="small"
                 foregroundStyle={selected ? ACCENT : "secondaryLabel"} />
-              <Text font="caption" foregroundStyle={selected ? ACCENT : "secondaryLabel"}>
+              <Text font={10} foregroundStyle={selected ? ACCENT : "secondaryLabel"}>
                 {tab.title}
               </Text>
             </VStack>
