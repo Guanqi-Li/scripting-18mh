@@ -705,10 +705,9 @@ function ListPage({ tab, active, epoch, resetSignal }: {
   }, [epoch])
 
   return <ScrollView scrollDismissesKeyboard="immediately"
-    ignoresSafeArea={{ regions: "container", edges: "top" }}
     onScrollPhaseChange={(_old: unknown, _next: unknown, ctx: { geometry: { contentOffset: { y: number } } }) => settledY.setValue(ctx.geometry.contentOffset.y)}
     frame={{ maxWidth: "infinity", maxHeight: "infinity" }} background="systemBackground">
-    <LazyVStack alignment="leading" spacing={12} padding={{ top: 112, leading: 12, trailing: 12, bottom: 110 }}>
+    <LazyVStack alignment="leading" spacing={12} padding={{ top: 12, leading: 12, trailing: 12, bottom: 110 }}>
       {filters.value.map(row =>
         <HStack key={row.name} spacing={8} alignment="center">
           <Text font="footnote" foregroundStyle="secondaryLabel"
@@ -797,10 +796,9 @@ function HomePage({ active, epoch }: { active: boolean; epoch: number }) {
   }, [epoch])
 
   return <ScrollView frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
-    ignoresSafeArea={{ regions: "container", edges: "top" }}
     onScrollPhaseChange={(_old: unknown, _next: unknown, ctx: { geometry: { contentOffset: { y: number } } }) => settledY.setValue(ctx.geometry.contentOffset.y)}
     background="systemBackground">
-    <LazyVStack alignment="leading" spacing={18} padding={{ top: 112, leading: 12, trailing: 12, bottom: 110 }}>
+    <LazyVStack alignment="leading" spacing={18} padding={{ top: 12, leading: 12, trailing: 12, bottom: 110 }}>
       <StateView loading={loading.value} error={error.value}
         empty={!sections.value.length} onRetry={() => void load()} />
       {sections.value.map((section, sectionIndex) => <>
@@ -1178,7 +1176,7 @@ function DetailView({ initial }: { initial: Item }) {
 
   return <NavigationStack>
     <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
-      background="systemBackground"
+      background="systemBackground" navigationContainerBackground="systemBackground"
       navigationTitle={isReader ? chapter.value!.label : KIND_LABEL[current.kind]}
       navigationBarTitleDisplayMode="inline"
       toolbarVisibility={{ visibility: isReader ? "hidden" : "visible", bars: ["navigationBar"] }}
@@ -1424,7 +1422,7 @@ function SearchView() {
   return <NavigationStack>
     <VStack spacing={10} padding={12}
       frame={{ maxWidth: "infinity", maxHeight: "infinity", alignment: "top" }}
-      background="systemBackground"
+      background="systemBackground" navigationContainerBackground="systemBackground"
       navigationTitle="搜索" navigationBarTitleDisplayMode="inline"
       toolbar={{
         cancellationAction: <Button title="取消" action={() => dismiss()} />,
@@ -1508,7 +1506,7 @@ function RootView() {
 
   async function openSettings() {
     const choice = await Dialog.actionSheet({
-      title: "设置 · 版本 1.23.4",
+      title: "设置 · 版本 1.23.5",
       actions: [
         { label: "修改站点域名" },
         { label: "清理图片缓存", destructive: true },
@@ -1580,11 +1578,9 @@ function RootView() {
   })
   const pageFor = (tab: (typeof TABS)[number]) => <NavigationStack>
     <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
-      background="systemBackground"
+      background="systemBackground" navigationContainerBackground="systemBackground"
       navigationTitle={tab.key === "home" ? "禁漫天堂" : tab.title}
       navigationBarTitleDisplayMode="inline"
-      toolbarBackgroundVisibility={{ visibility: "hidden", bars: ["navigationBar"] }}
-      toolbarBackground={{ style: "clear", bars: ["navigationBar"] }}
       toolbar={toolbarFor(tab)}>
       <DecryptorHost /><DecryptorHost />
       {notice.value ? <Text font="caption" foregroundStyle="secondaryLabel"
