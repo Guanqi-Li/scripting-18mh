@@ -241,6 +241,13 @@ export function parseDetail(html: string, base: string, self: Item): Detail {
     if (tags.length >= 12) break
   }
 
+  // 目录链接文字有两行：小说第一行已是完整章节名，第二行是变体重复，只取第一行；
+  // 漫画第一行只有「第X话」，第二行才是章节名，两行拼起来
+  const chapterLabel = (lines: string[], n: number, kind: string) => {
+    if (!lines.length) return kind === "novel" ? `第 ${n} 章` : `第 ${n} 话`
+    if (/^第.+[章话回]/.test(lines[0]) && lines[0].length > 8) return lines[0]
+    return lines.slice(0, 2).join(" ")
+  }
   const chapters: Chapter[] = []
   const seen = new Set<number>()
   const chapterRe = self.kind === "novel"
@@ -253,15 +260,14 @@ export function parseDetail(html: string, base: string, self: Item): Detail {
       const lines = stripTags(match[3]).split("\n").map(line => line.trim())
         .filter(line => line && !/^\d{4}-\d{2}-\d{2}$/.test(line))
       if (existing && !/^第/.test(existing.label) && lines.length) {
-        existing.label = lines.slice(0, 2).join(" ")
+        existing.label = chapterLabel(lines, n, self.kind)
       }
       continue
     }
     seen.add(n)
     const lines = stripTags(match[3]).split("\n").map(line => line.trim())
       .filter(line => line && !/^\d{4}-\d{2}-\d{2}$/.test(line))
-    const label = lines.slice(0, 2).join(" ")
-      || (self.kind === "novel" ? `第 ${n} 章` : `第 ${n} 话`)
+    const label = chapterLabel(lines, n, self.kind)
     chapters.push({ n, label, path: absolute(match[1], base).replace(base, "") })
   }
   chapters.sort((a, b) => a.n - b.n)
