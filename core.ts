@@ -286,7 +286,9 @@ export type FilterRow = { name: string; label: string; options: FilterOption[] }
 export function parseFilters(html: string): FilterRow[] {
   const start = html.indexOf("data-filter-bar")
   if (start < 0) return []
-  const seg = html.slice(start, start + 30000)
+  let seg = html.slice(start, start + 30000)
+  const sumAt = seg.indexOf("jm-filter__sum")
+  if (sumAt >= 0) seg = seg.slice(0, sumAt)
   const rows: FilterRow[] = []
   const parts = seg.split('data-filter-row="').slice(1)
   for (const part of parts) {
@@ -310,10 +312,38 @@ export function parseFilters(html: string): FilterRow[] {
     if (options.length > 1) {
       const labelMap: Record<string, string> = {
         category: "分类", tag: "标签", status: "状态", length: "字数", sort: "排序",
+        duration: "时长", subtitle: "字幕",
       }
       rows.push({ name, label: labelMap[name] ?? name, options: options.slice(0, 30) })
     }
     if (name === "sort") break
   }
   return rows
+}
+
+export type TagOption = { label: string; href: string; count: string }
+export type TagGroup = { title: string; tags: TagOption[] }
+
+/** 解析标签页：热门标签 / 其他标签两组，带数量。 */
+export function parseTagGroups(html: string, kind: string): TagGroup[] {
+  const groups: TagGroup[] = []
+  const titles = ["热门标签", "其他标签"]
+  for (let i = 0; i < titles.length; i++) {
+    const start = html.indexOf(titles[i])
+    if (start < 0) continue
+    const end = i + 1 < titles.length ? html.indexOf(titles[i + 1], start) : html.length
+    const seg = html.slice(start, end > start ? end : html.length)
+    const tags: TagOption[] = []
+    const re = new RegExp(`href="(/` + kind + `/tag/[^"]+)"[^>]*>([\\s\\S]*?)</a>`, "g")
+    let m: RegExpExecArray | null
+    while ((m = re.exec(seg))) {
+      const text = stripTags(m[2]).replace(/\s+/g, " ").trim()
+      const parts = text.split(" ").filter(Boolean)
+      const label = parts.find(part => !/^\d+$/.test(part) && !/^[\d,]+$/.test(part)) ?? ""
+      const count = parts.find(part => /^[\d,]+$/.test(part)) ?? ""
+      if (label && !tags.some(tag => tag.href === m![1])) tags.push({ label, href: m[1], count })
+    }
+    if (tags.length) groups.push({ title: titles[i], tags })
+  }
+  return groups
 }

@@ -49,7 +49,7 @@ const fadeTransition = () => {
 }
 import {
   Chapter, Detail, Item, Kind, KIND_LABEL,
-  parseCards, parseComicImages, parseFilters, parseDetail, parseHome, parseNovelText,
+  parseCards, parseComicImages, parseFilters, parseTagGroups, parseDetail, parseHome, parseNovelText,
   parseTotalPages,
 } from "./core"
 import { decodeSiteImageAsync } from "./aes"
@@ -100,7 +100,7 @@ const TABS: { key: TabKey; title: string; icon: string; path: string; cols: numb
   { key: "mv", title: "视频", icon: "play.rectangle.fill", path: "/mv/all", cols: 2 },
 ]
 
-const pageCache = new Map<string, { items: Item[]; page: number; total: number; filters?: ReturnType<typeof parseFilters> }>()
+const pageCache = new Map<string, { items: Item[]; page: number; total: number; filters?: ReturnType<typeof parseFilters>; selected?: Record<string, string>; basePath?: string; query?: Record<string, string> }>()
 const homeCache: { sections: { kind: Kind; items: Item[] }[] } = { sections: [] }
 
 // 参考 Pix-Scripting 的做法：解密后落盘，显示走 Image filePath 让系统原生解码，
@@ -379,7 +379,7 @@ function RemoteImage({ url, height, enabled = true }: { url: string; height?: nu
 }
 
 function coverHeight(kind: Kind): number {
-  return kind === "comic" || kind === "novel" ? 148 : 96
+  return kind === "mv" || kind === "cartoon" ? 96 : 148
 }
 
 function Cover({ item, height, enabled }: { item: Item; height: number; enabled?: boolean }) {
@@ -495,6 +495,56 @@ async function openDetail(item: Item) {
   })
 }
 
+const tagCache = new Map<string, ReturnType<typeof parseTagGroups>>()
+
+function TagPickerView({ kind, title, onPick }: {
+  kind: string; title: string; onPick: (label: string, href: string) => void
+}) {
+  const groups = useObservable<ReturnType<typeof parseTagGroups>>(tagCache.get(kind) ?? [])
+  const loading = useObservable(false)
+  useEffect(() => {
+    if (groups.value.length) return
+    loading.setValue(true)
+    void fetchHtml(`/${kind}/tags`).then(html => {
+      const parsed = parseTagGroups(html, kind)
+      tagCache.set(kind, parsed)
+      groups.setValue(parsed)
+    }).catch(() => {}).finally(() => loading.setValue(false))
+  }, [])
+  return <NavigationStack>
+    <ScrollView frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
+      background="systemBackground" navigationTitle={`${title}标签`}
+      navigationBarTitleDisplayMode="inline"
+      toolbar={{ cancellationAction: <Button title="关闭" action={() => dismiss()} /> }}>
+      <LazyVStack alignment="leading" spacing={14}
+        padding={{ top: 12, leading: 12, trailing: 12, bottom: 40 }}>
+        {loading.value && !groups.value.length
+          ? <HStack spacing={8}><ProgressView /><Text font="footnote">正在加载标签…</Text></HStack>
+          : null}
+        {groups.value.map(group => <>
+          <Text key={`g-${group.title}`} font="headline">{group.title}</Text>
+          {Array.from({ length: Math.ceil(group.tags.length / 4) }, (_, r) =>
+            <HStack key={`${group.title}-${r}`} spacing={8} alignment="top">
+              {group.tags.slice(r * 4, r * 4 + 4).map(tag =>
+                <Button key={tag.href} buttonStyle="plain" action={() => {
+                  onPick(tag.label, tag.href)
+                  dismiss()
+                }}>
+                  <VStack spacing={2} padding={{ horizontal: 8, vertical: 8 }}
+                    frame={{ width: Math.floor((screenWidth() - 24 - 24) / 4) }}
+                    background="secondarySystemBackground"
+                    clipShape={{ type: "rect", cornerRadius: 10 }}>
+                    <Text font="footnote" lineLimit={1}>{tag.label}</Text>
+                    {tag.count ? <Text font="caption" foregroundStyle="secondaryLabel">{tag.count}</Text> : null}
+                  </VStack>
+                </Button>)}
+            </HStack>)}
+        </>)}
+      </LazyVStack>
+    </ScrollView>
+  </NavigationStack>
+}
+
 function ListPage({ tab, active, epoch }: {
   tab: (typeof TABS)[number]; active: boolean; epoch: number
 }) {
@@ -508,9 +558,9 @@ function ListPage({ tab, active, epoch }: {
   const started = useRef(!!cached)
   const lastEpoch = useRef(epoch)
   const filters = useObservable<ReturnType<typeof parseFilters>>(cached?.filters ?? [])
-  const basePath = useRef(tab.path)
-  const query = useRef<Record<string, string>>({})
-  const selected = useObservable<Record<string, string>>({})
+  const basePath = useRef(cached?.basePath ?? tab.path)
+  const query = useRef<Record<string, string>>(cached?.query ?? {})
+  const selected = useObservable<Record<string, string>>(cached?.selected ?? {})
 
   async function load(nextPage: number, append: boolean) {
     if (loading.value) return
@@ -533,7 +583,7 @@ function ListPage({ tab, active, epoch }: {
       } else {
         items.setValue(cards)
       }
-      pageCache.set(tab.key, { items: items.value, page: page.value, total: total.value, filters: filters.value })
+      pageCache.set(tab.key, { items: items.value, page: page.value, total: total.value, filters: filters.value, selected: selected.value, basePath: basePath.current, query: query.current })
       if (!cards.length && !append) error.setValue("没有解析到内容，站点可能改版了")
     } catch (caught) {
       error.setValue(errorText(caught))
@@ -572,7 +622,7 @@ function ListPage({ tab, active, epoch }: {
                   selected.setValue({ ...selected.value, [row.name]: option.label })
                   if (option.href) basePath.current = option.href
                   if (option.key) query.current = { ...query.current, [option.key]: option.value ?? "" }
-                  pageCache.delete(tab.key)
+                  pageCache.set(tab.key, { items: items.value, page: page.value, total: total.value, filters: filters.value, selected: selected.value, basePath: basePath.current, query: query.current })
                   void load(1, false)
                 }}>
                   <Text font="footnote" padding={{ horizontal: 12, vertical: 6 }}
@@ -581,9 +631,40 @@ function ListPage({ tab, active, epoch }: {
                     clipShape={{ type: "rect", cornerRadius: 14 }}>{option.label}</Text>
                 </Button>
               })}
+              {row.name === "tag" ? <Button buttonStyle="plain" action={() => {
+                void Navigation.present({
+                  element: <TagPickerView kind={tab.key} title={tab.title}
+                    onPick={(label, href) => {
+                      selected.setValue({ ...selected.value, tag: label })
+                      basePath.current = href
+                      void load(1, false)
+                    }} />,
+                  modalPresentationStyle: "fullScreen",
+                })
+              }}>
+                <Text font="footnote" foregroundStyle={ACCENT}
+                  padding={{ horizontal: 12, vertical: 6 }}>查看更多 ›</Text>
+              </Button> : null}
             </HStack>
           </ScrollView>
         </HStack>)}
+      {filters.value.length ? <HStack spacing={8} alignment="center">
+        <Text font="footnote" foregroundStyle="secondaryLabel">已选：</Text>
+        <Text font="footnote" lineLimit={1}>
+          {filters.value.map(row => selected.value[row.name] ?? row.options[0].label).join(" · ")}
+        </Text>
+        <Spacer />
+        <Button buttonStyle="plain" action={() => {
+          selected.setValue({})
+          basePath.current = tab.path
+          query.current = {}
+          void load(1, false)
+        }}>
+          <Text font="footnote" padding={{ horizontal: 12, vertical: 5 }}
+            background="secondarySystemBackground"
+            clipShape={{ type: "rect", cornerRadius: 12 }}>重置</Text>
+        </Button>
+      </HStack> : null}
       <StateView loading={loading.value} error={error.value}
         empty={!items.value.length} onRetry={() => void load(1, false)} />
       {items.value.length ? <>
@@ -1100,7 +1181,7 @@ function RootView() {
   return <NavigationStack>
     <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
       background="systemBackground" navigationContainerBackground="systemBackground"
-      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.11.3" : activeTab.title}
+      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.12.0" : activeTab.title}
       navigationBarTitleDisplayMode="inline"
       toolbar={{
         cancellationAction: <Button title="退出" action={() => dismiss()} />,
