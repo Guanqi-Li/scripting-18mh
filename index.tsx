@@ -319,19 +319,16 @@ function RemoteImage({ url, height }: { url: string; height?: number }) {
     })(), [url])
   const image = useObservable<LoadedImage | null>(initial)
   const failed = useObservable(false)
-  useEffect(() => {
-    if (image.value) return
-    let alive = true
-    const timer = setTimeout(() => {
-      if (!alive) return
-      void loadImage(url, !height).then(loaded => {
-        if (!alive) return
-        if (loaded) image.setValue(loaded)
-        else failed.setValue(true)
-      })
-    }, 60)
-    return () => { alive = false; clearTimeout(timer) }
-  }, [url])
+  const started = useRef(false)
+  // 真懒加载：滑到眼前（onAppear）才开始下，没滑到的板块不加载。
+  function startLoad() {
+    if (started.current || image.value) return
+    started.current = true
+    void loadImage(url, !height).then(loaded => {
+      if (loaded) image.setValue(loaded)
+      else failed.setValue(true)
+    })
+  }
 
   if (!image.value && failed.value) {
     return <Button buttonStyle="plain" action={() => {
@@ -344,7 +341,9 @@ function RemoteImage({ url, height }: { url: string; height?: number }) {
       <ImagePlaceholder height={height ?? 240} failed />
     </Button>
   }
-  if (!image.value) return <ImagePlaceholder height={height ?? 240} />
+  if (!image.value) return <ZStack onAppear={startLoad}>
+    <ImagePlaceholder height={height ?? 240} />
+  </ZStack>
   if (height) {
     return image.value.image
       ? <Image image={image.value.image} resizable scaleToFit
@@ -1037,7 +1036,7 @@ function RootView() {
   return <NavigationStack>
     <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
       background="systemBackground" navigationContainerBackground="systemBackground"
-      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.8.2" : activeTab.title}
+      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.9.0" : activeTab.title}
       navigationBarTitleDisplayMode="inline"
       toolbar={{
         cancellationAction: <Button title="退出" action={() => dismiss()} />,
