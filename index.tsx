@@ -807,6 +807,7 @@ function VideoBlock({ item, detail }: { item: Item; detail: Detail }) {
   const player = useMemo(() => (runtime.AVPlayer ? new runtime.AVPlayer() : null), [])
   const stream = useObservable(detail.stream)
   const resolving = useObservable(!!detail.playScript && !detail.stream)
+  const diag = useObservable(detail.playScript ? "" : "详情页没解析到播放脚本")
   useEffect(() => {
     let alive = true
     if (!detail.stream && detail.playScript) {
@@ -815,7 +816,10 @@ function VideoBlock({ item, detail }: { item: Item; detail: Detail }) {
           const js = await fetchHtml(detail.playScript)
           const playUrl = parsePlayUrl(js)
           if (alive && playUrl) stream.setValue(`${BASE}${playUrl}`)
-        } catch { /* fall back to site player */ }
+          else if (alive) diag.setValue(`播放脚本已拿到（${js.length} 字节）但没解析到地址`)
+        } catch (caught) {
+          if (alive) diag.setValue(`播放脚本请求失败：${errorText(caught)}`)
+        }
         if (alive) resolving.setValue(false)
       })()
     }
@@ -841,7 +845,7 @@ function VideoBlock({ item, detail }: { item: Item; detail: Detail }) {
           <Image systemName="play.circle.fill" font="largeTitle" foregroundStyle="white" />
           <Text foregroundStyle="white">在原站播放</Text>
           <Text font="caption" foregroundStyle="rgba(255,255,255,0.75)">
-            没探到直连流地址，点开用站内播放器看
+            {diag.value || "没探到直连流地址，点开用站内播放器看"}
           </Text>
         </>}
       </VStack>
@@ -1426,7 +1430,7 @@ function RootView() {
   return <NavigationStack>
     <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
       background="systemBackground" navigationContainerBackground="systemBackground"
-      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.19.0" : activeTab.title}
+      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.19.1" : activeTab.title}
       navigationBarTitleDisplayMode="inline"
       toolbar={{
         cancellationAction: <Button title="退出" action={() => dismiss()} />,
