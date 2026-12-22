@@ -1,7 +1,7 @@
 import {
   Button, GeometryReader, HStack, Image, LazyVGrid, LazyVStack, Navigation,
   NavigationStack, ProgressView, Rectangle, Script, ScrollView,
-  AVPlayerView, Spacer, Text, TextField, VStack, WebView, ZStack,
+  AVPlayerView, Label, Spacer, TabView, Text, TextField, VStack, WebView, ZStack,
   useEffect, useMemo, useObservable, useRef, useState,
 } from "scripting"
 
@@ -1489,6 +1489,8 @@ function screenWidth(): number {
 function RootView() {
   const dismiss = Navigation.useDismiss()
   const selection = useObservable<TabKey>("home")
+  const tabIndex = useObservable(0)
+  const moreKind = useObservable<TabKey | null>(null)
   const pressedTab = useObservable<TabKey | null>(null)
   const epoch = useObservable(0)
   const resetSignal = useObservable(0)
@@ -1533,111 +1535,114 @@ function RootView() {
   tagJumpHandler = (kind, label) => {
     pendingTag = { kind, label }
     pageCache.delete(kind)
-    if (selection.value === kind) epoch.setValue(epoch.value + 1)
-    else selection.setValue(kind as TabKey)
+    const order: TabKey[] = ["home", "comic", "novel"]
+    if (order.includes(kind as TabKey)) {
+      tabIndex.setValue(order.indexOf(kind as TabKey))
+    } else {
+      moreKind.setValue(kind as TabKey)
+      tabIndex.setValue(3)
+    }
+    selection.setValue(kind as TabKey)
+    epoch.setValue(epoch.value + 1)
   }
   const activeTab = TABS.find(tab => tab.key === selection.value) ?? TABS[0]
 
-  return <NavigationStack>
+  const toolbarFor = (tab: (typeof TABS)[number]) => ({
+    cancellationAction: <Button title="退出" action={() => dismiss()} />,
+    primaryAction: <HStack spacing={16}>
+      {tab.key !== "home" ? <Button accessibilityLabel="重置筛选" buttonStyle="plain"
+        action={() => resetSignal.setValue(resetSignal.value + 1)}>
+        <Image systemName="arrow.counterclockwise" />
+      </Button> : null}
+      <Button accessibilityLabel="站点域名" buttonStyle="plain"
+        action={() => void openSettings()}>
+        <Image systemName="gearshape" />
+      </Button>
+      <Button accessibilityLabel="搜索" buttonStyle="plain" action={() => {
+        void Navigation.present({
+          element: <SearchView />,
+          modalPresentationStyle: "fullScreen",
+        })
+      }}>
+        <Image systemName="magnifyingglass" />
+      </Button>
+    </HStack>,
+  })
+  const pageFor = (tab: (typeof TABS)[number]) => <NavigationStack>
     <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
       background="systemBackground" navigationContainerBackground="systemBackground"
-      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.21.5" : activeTab.title}
+      navigationTitle={tab.key === "home" ? "禁漫天堂 1.22.0" : tab.title}
       navigationBarTitleDisplayMode="inline"
-      toolbar={{
-        cancellationAction: <Button title="退出" action={() => dismiss()} />,
-        primaryAction: activeTab.key === "home" ? <HStack spacing={16}>
-          <Button accessibilityLabel="站点域名" buttonStyle="plain"
-            action={() => void openSettings()}>
-            <Image systemName="gearshape" />
-          </Button>
-          <Button accessibilityLabel="搜索" buttonStyle="plain" action={() => {
-            void Navigation.present({
-              element: <SearchView />,
-              modalPresentationStyle: "fullScreen",
-            })
-          }}>
-            <Image systemName="magnifyingglass" />
-          </Button>
-        </HStack> : <HStack spacing={16}>
-          <Button accessibilityLabel="重置筛选" buttonStyle="plain"
-            action={() => resetSignal.setValue(resetSignal.value + 1)}>
-            <Image systemName="arrow.counterclockwise" />
-          </Button>
-          <Button accessibilityLabel="站点域名" buttonStyle="plain"
-            action={() => void openSettings()}>
-            <Image systemName="gearshape" />
-          </Button>
-          <Button accessibilityLabel="搜索" buttonStyle="plain" action={() => {
-            void Navigation.present({
-              element: <SearchView />,
-              modalPresentationStyle: "fullScreen",
-            })
-          }}>
-            <Image systemName="magnifyingglass" />
-          </Button>
-        </HStack>,
-      }}>
+      toolbar={toolbarFor(tab)}>
       <DecryptorHost />
       {notice.value ? <Text font="caption" foregroundStyle="secondaryLabel"
         padding={{ horizontal: 12, vertical: 6 }}>{notice.value}</Text> : null}
-      <ZStack alignment="bottom"
-        frame={{ width: screenWidth(), maxHeight: "infinity" }}>
-      <VStack key={activeTab.key} spacing={0}
-        frame={{ width: screenWidth(), maxHeight: "infinity" }}
-        transition={fadeTransition()}>
-        {activeTab.key === "home"
-          ? <HomePage active epoch={epoch.value} />
-          : <ListPage key={activeTab.key} tab={activeTab} active epoch={epoch.value} resetSignal={resetSignal.value} />}
-      </VStack>
-
-      <ZStack alignment="leading"
-        frame={{ width: screenWidth(), height: 52 }}
-        padding={{ horizontal: 14, bottom: 10 }}
->
-        <HStack spacing={0}
-          frame={{ width: (screenWidth()) - 28, height: 44 }}
-          background="rgba(255,255,255,0.78)" clipShape="capsule"
-          shadow={{ color: "rgba(0,0,0,0.12)", radius: 12, x: 0, y: 4 }}>
-          {TABS.map(tab => {
-            const selected = selection.value === tab.key
-            const pressed = pressedTab.value === tab.key
-            return <Button key={tab.key} buttonStyle="plain"
-              frame={{ width: ((screenWidth()) - 28) / TABS.length, height: 44 }}
-              action={() => {
-                pressedTab.setValue(tab.key)
-                setTimeout(() => pressedTab.setValue(null), 220)
-                animate(() => selection.setValue(tab.key))
-              }}>
-              <VStack spacing={1}
-                frame={{ width: ((screenWidth()) - 28) / TABS.length, height: 44 }}
-                scaleEffect={pressed ? 0.88 : 1}
-                opacity={pressed ? 0.6 : 1}
-                animation={{ animation: easeOut(0.15), value: pressed }}>
-                <Image systemName={tab.icon} font="footnote" imageScale="small"
-                  foregroundStyle={selected ? ACCENT : "secondaryLabel"} />
-                <Text font={9} foregroundStyle={selected ? ACCENT : "secondaryLabel"}>
-                  {tab.title}
-                </Text>
-              </VStack>
-            </Button>
-          })}
-        </HStack>
-        {<Rectangle fill={ACCENT} opacity={0.16}
-          frame={{ width: (screenWidth() - 28) / TABS.length - 8, height: 36 }}
-          clipShape="capsule"
-          offset={{
-            x: Math.max(0, TABS.findIndex(tab => tab.key === selection.value))
-              * ((screenWidth() - 28) / TABS.length) + 4,
-            y: 0,
-          }}
-          animation={{
-            animation: easeOut(0.28),
-            value: TABS.findIndex(tab => tab.key === selection.value),
-          }} />}
-      </ZStack>
-      </ZStack>
+      {tab.key === "home"
+        ? <HomePage active epoch={epoch.value} />
+        : <ListPage key={tab.key} tab={tab} active epoch={epoch.value} resetSignal={resetSignal.value} />}
     </VStack>
   </NavigationStack>
+  const mainTabs = ["home", "comic", "novel"]
+    .map(key => TABS.find(tab => tab.key === key)!)
+  const moreTabs = ["cartoon", "drama", "mv"]
+    .map(key => TABS.find(tab => tab.key === key)!)
+  const moreActive = moreTabs.find(tab => tab.key === moreKind.value)
+
+  return <TabView tabIndex={tabIndex.value}
+    onTabIndexChanged={(index: number) => tabIndex.setValue(index)}>
+    {mainTabs.map((tab, index) => {
+      const page = pageFor(tab)
+      return <VStack key={tab.key} tag={index}
+        tabItem={<Label title={tab.title} systemImage={tab.icon} />}>
+        {page}
+      </VStack>
+    })}
+    <VStack tag={3} tabItem={<Label title="更多" systemImage="ellipsis.circle.fill" />}>
+      {moreActive
+        ? <NavigationStack>
+            <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
+              background="systemBackground" navigationContainerBackground="systemBackground"
+              navigationTitle={moreActive.title}
+              navigationBarTitleDisplayMode="inline"
+              toolbar={{
+                cancellationAction: <Button title="‹ 更多" action={() => moreKind.setValue(null)} />,
+                primaryAction: toolbarFor(moreActive).primaryAction,
+              }}>
+              <DecryptorHost />
+              <ListPage key={moreActive.key} tab={moreActive} active
+                epoch={epoch.value} resetSignal={resetSignal.value} />
+            </VStack>
+          </NavigationStack>
+        : <NavigationStack>
+            <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
+              background="systemBackground" navigationContainerBackground="systemBackground"
+              navigationTitle="更多" navigationBarTitleDisplayMode="inline"
+              toolbar={{ cancellationAction: <Button title="退出" action={() => dismiss()} /> }}>
+              <VStack alignment="leading" spacing={0} padding={14}>
+                {moreTabs.map(tab =>
+                  <Button key={tab.key} buttonStyle="plain"
+                    frame={{ maxWidth: "infinity" }}
+                    action={() => {
+                      selection.setValue(tab.key)
+                      moreKind.setValue(tab.key)
+                    }}>
+                    <HStack spacing={12} padding={{ horizontal: 14, vertical: 16 }}
+                      frame={{ maxWidth: "infinity" }}
+                      background="secondarySystemBackground"
+                      clipShape={{ type: "rect", cornerRadius: 12 }}>
+                      <Image systemName={tab.icon} foregroundStyle={ACCENT} />
+                      <Text font="body">{tab.title}</Text>
+                      <Spacer />
+                      <Image systemName="chevron.right" font="caption"
+                        foregroundStyle="secondaryLabel" />
+                    </HStack>
+                  </Button>)}
+              </VStack>
+              <Spacer />
+            </VStack>
+          </NavigationStack>}
+    </VStack>
+  </TabView>
 }
 
 async function main() {
