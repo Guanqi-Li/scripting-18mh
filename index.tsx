@@ -1506,7 +1506,7 @@ function RootView() {
 
   async function openSettings() {
     const choice = await Dialog.actionSheet({
-      title: "设置 · 版本 1.24.3",
+      title: "设置 · 版本 1.24.4",
       actions: [
         { label: "修改站点域名" },
         { label: "清理图片缓存", destructive: true },
@@ -1622,7 +1622,7 @@ function RootView() {
   return <ZStack alignment="bottom"
     frame={{ width: screenWidth(), maxHeight: "infinity" }}>
     {pageFor(activePageTab)}
-    <ZStack alignment="leading"
+    {detailItem.value ? null : <ZStack alignment="leading"
       frame={{ width: barWidth, height: 56 }}
       padding={{ bottom: 6 }}
       background="rgba(255,255,255,0.82)" clipShape="capsule"
@@ -1660,7 +1660,7 @@ function RootView() {
             </VStack>
           </Button>)}
       </HStack>
-    </ZStack>
+    </ZStack>}
   </ZStack>
 }
 

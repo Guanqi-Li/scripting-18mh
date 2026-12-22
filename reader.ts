@@ -225,7 +225,8 @@ function syncBars(){
 }
 // 滚动：章尾自动接下一章 + 更新当前章
 var ticking=false;
-window.addEventListener('scroll',function(){
+function hideBars(){if(bars){bars=false;$('top').classList.add('hide');$('bottom').classList.add('hide')}}
+window.addEventListener('scroll',function(){hideBars();
  if(ticking)return;ticking=true;
  requestAnimationFrame(function(){ticking=false;
   var y=window.scrollY+window.innerHeight;
@@ -254,13 +255,31 @@ document.addEventListener('pointerup',function(e){
  bars=!bars;
  $('top').classList.toggle('hide',!bars);
  $('bottom').classList.toggle('hide',!bars)});
-// 左边缘右滑返回目录
+// 左边缘右滑返回目录：页面跟随手指，松手决定去留
 var edge=null;
 document.addEventListener('pointerdown',function(e){
- edge=e.clientX<24?{x:e.clientX,y:e.clientY}:null});
+ edge=e.clientX<28?{x:e.clientX,y:e.clientY,dx:0}:null},{capture:true});
 document.addEventListener('pointermove',function(e){
- if(edge&&e.clientX-edge.x>70&&Math.abs(e.clientY-edge.y)<60){edge=null;bridge('close')}});
-document.addEventListener('pointerup',function(){edge=null});
+ if(!edge)return;
+ var dx=Math.max(0,e.clientX-edge.x);
+ if(Math.abs(e.clientY-edge.y)>80&&dx<20){edge=null;document.body.style.transform='';return}
+ edge.dx=dx;
+ document.body.style.transition='none';
+ document.body.style.transform='translateX('+dx+'px)';
+ document.body.style.boxShadow='-8px 0 24px rgba(0,0,0,0.18)'},{capture:true});
+function edgeEnd(){
+ if(!edge)return;
+ var dx=edge.dx;edge=null;
+ document.body.style.transition='transform .22s ease';
+ if(dx>window.innerWidth*0.35){
+  document.body.style.transform='translateX(100%)';
+  setTimeout(function(){bridge('close')},200);
+ }else{
+  document.body.style.transform='';
+  document.body.style.boxShadow='';
+ }}
+document.addEventListener('pointerup',edgeEnd,{capture:true});
+document.addEventListener('pointercancel',edgeEnd,{capture:true});
 // 按钮
 $('back').onclick=function(){bridge('close')};
 $('prev').onclick=function(){requestChapter(cur-1,false)};
@@ -276,6 +295,7 @@ $('catBtn').onclick=function(){
  $('catalog').classList.add('open');
  var curEl=list.querySelector('.cur');if(curEl)curEl.scrollIntoView({block:'center'})};
 $('catClose').onclick=function(){$('catalog').classList.remove('open')};
+$('pages').addEventListener('scroll',function(){hideBars()},{passive:true});
 applyMode();syncBars();
 requestChapter(cur,false);
 </script></body></html>`
