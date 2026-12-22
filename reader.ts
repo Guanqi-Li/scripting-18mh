@@ -19,7 +19,7 @@ html,body{margin:0;padding:0;scrollbar-width:none;background:#fff;color:#222;fon
 .page.done .st{display:none}
 .text{padding:calc(env(safe-area-inset-top) + 14px) 20px 8px;font-size:18px;line-height:1.65;white-space:pre-wrap;word-break:break-word}
 .text h2{font-size:20px;margin:0 0 14px}
-.text p{margin:0 0 10px;text-indent:2em}
+.text p{margin:0 0 10px;text-indent:2em;text-align:justify;text-justify:inter-ideograph}
 .spin{width:26px;height:26px;border:3px solid #ddd;border-top-color:#e93d82;border-radius:50%;animation:r .8s linear infinite}
 @keyframes r{to{transform:rotate(360deg)}}
 button{font:inherit;border:0;background:none;color:inherit}
