@@ -184,7 +184,7 @@ async function decryptImage(url: string, bytes: Uint8Array): Promise<Uint8Array>
     return decodeSiteImageAsync(url, bytes)
   } finally {
     decryptActive--
-    decryptWaiters.shift()?.()
+    decryptWaiters.pop()?.()
   }
 }
 
@@ -272,6 +272,10 @@ async function loadImage(url: string, needSize = false): Promise<LoadedImage | n
       const base = cacheBase(url)
       if (!base || !runtime.FileManager) return null
       const path = `${base}.${sniffExt(plain)}`
+      void ensureCacheDir()
+        .then(() => runtime.FileManager!.writeAsBytes(path, plain))
+        .catch(() => {})
+      diskMiss.delete(url)
       const loaded = loadedFromPath(path, false)
       const plainData = runtime.Data?.fromUint8Array(plain)
       const image = plainData ? runtime.UIImage?.fromData(plainData) as ThumbImage | null : null
@@ -283,7 +287,7 @@ async function loadImage(url: string, needSize = false): Promise<LoadedImage | n
       return null
     } finally {
       imageActive--
-      imageWaiters.shift()?.()
+      imageWaiters.pop()?.()
       imageInflight.delete(url)
     }
   })()
@@ -1036,13 +1040,18 @@ function RootView() {
   return <NavigationStack>
     <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
       background="systemBackground" navigationContainerBackground="systemBackground"
-      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.9.3" : activeTab.title}
+      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.9.4" : activeTab.title}
       navigationBarTitleDisplayMode="inline"
       toolbar={{
         cancellationAction: <Button title="退出" action={() => dismiss()} />,
         primaryAction: <HStack spacing={16}>
           <Button accessibilityLabel="刷新" buttonStyle="plain"
-            action={() => epoch.setValue(epoch.value + 1)}>
+            action={() => {
+              pageCache.clear()
+              homeCache.sections = []
+              notice.setValue("正在重新加载…")
+              epoch.setValue(epoch.value + 1)
+            }}>
             <Image systemName="arrow.clockwise" />
           </Button>
           <Button accessibilityLabel="站点域名" buttonStyle="plain"
