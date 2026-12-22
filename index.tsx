@@ -387,8 +387,8 @@ function Cover({ item, height }: { item: Item; height: number }) {
 }
 
 /** 内容卡片：按下整块变暗 + 轻微缩小，松手打开详情。 */
-function Card({ item, showKind, onOpen }: {
-  item: Item; showKind?: boolean; onOpen: (item: Item) => void
+function Card({ item, showKind, width, onOpen }: {
+  item: Item; showKind?: boolean; width?: number; onOpen: (item: Item) => void
 }) {
   const pressed = useObservable(false)
   const meta = [showKind ? KIND_LABEL[item.kind] : "", item.badge, item.meta]
@@ -401,7 +401,7 @@ function Card({ item, showKind, onOpen }: {
     }, 140)
   }}>
     <VStack alignment="center" spacing={5} padding={6}
-      frame={{ maxWidth: "infinity", alignment: "center" }}
+      frame={{ width, maxWidth: width ? undefined : "infinity", alignment: "center" }}
       background={pressed.value ? "rgba(120,120,128,0.25)" : "systemBackground"}
       clipShape={{ type: "rect", cornerRadius: 10 }}
       scaleEffect={pressed.value ? 0.96 : 1}
@@ -419,15 +419,19 @@ function Card({ item, showKind, onOpen }: {
 function Grid({ items, cols, showKind, onOpen }: {
   items: Item[]; cols: number; showKind?: boolean; onOpen: (item: Item) => void
 }) {
-  // 列定义 flexible 裸写不带 min/max（参考 JavBus，带 min/max 时卡片撑成整屏宽）。
-  const columns = Array.from({ length: cols }, () => ({
-    size: { type: "flexible" as const }, spacing: 10,
-  }))
-  return <LazyVGrid columns={columns} alignment="leading" spacing={10}>
-    {items.map(item =>
-      <Card key={`${item.kind}/${item.id}`} item={item} showKind={showKind}
-        onOpen={onOpen} />)}
-  </LazyVGrid>
+  // 手工分行，行是 LazyVStack 直接子级，滑到才创建（官方文档结构）。
+  const screenW = runtime.Device?.screen?.width ?? 390
+  const cardW = Math.floor((screenW - 24 - (cols - 1) * 10) / cols)
+  const rows: Item[][] = []
+  for (let i = 0; i < items.length; i += cols) rows.push(items.slice(i, i + cols))
+  return <>
+    {rows.map((row, index) =>
+      <HStack key={`row-${index}-${row[0].kind}/${row[0].id}`} spacing={10} alignment="top">
+        {row.map(item =>
+          <Card key={`${item.kind}/${item.id}`} item={item} showKind={showKind}
+            width={cardW} onOpen={onOpen} />)}
+      </HStack>)}
+  </>
 }
 
 function StateView({ loading, error, empty, onRetry }: {
@@ -596,9 +600,8 @@ function HomePage({ active, epoch }: { active: boolean; epoch: number }) {
     <LazyVStack alignment="leading" spacing={18} padding={{ top: 12, leading: 12, trailing: 12, bottom: 110 }}>
       <StateView loading={loading.value} error={error.value}
         empty={!sections.value.length} onRetry={() => void load()} />
-      {sections.value.map(section =>
-        <VStack key={section.kind} alignment="leading" spacing={10}>
-          <HStack spacing={6}>
+      {sections.value.map(section => <>
+          <HStack key={`head-${section.kind}`} spacing={6}>
             <Rectangle fill={ACCENT} frame={{ width: 4, height: 18 }}
               clipShape={{ type: "rect", cornerRadius: 2 }} />
             <Text font="headline">{KIND_LABEL[section.kind]}</Text>
@@ -607,7 +610,7 @@ function HomePage({ active, epoch }: { active: boolean; epoch: number }) {
           <Grid items={section.items}
             cols={section.kind === "comic" || section.kind === "novel" ? 3 : 2}
             onOpen={item => void openDetail(item)} />
-        </VStack>)}
+        </>)}
     </LazyVStack>
   </ScrollView>
 }
@@ -1054,7 +1057,7 @@ function RootView() {
   return <NavigationStack>
     <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
       background="systemBackground" navigationContainerBackground="systemBackground"
-      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.9.8" : activeTab.title}
+      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.9.9" : activeTab.title}
       navigationBarTitleDisplayMode="inline"
       toolbar={{
         cancellationAction: <Button title="退出" action={() => dismiss()} />,
