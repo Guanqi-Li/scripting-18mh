@@ -17,8 +17,9 @@ html,body{margin:0;padding:0;scrollbar-width:none;background:#fff;color:#222;fon
 .page .st{position:absolute;inset:0;display:flex;flex-direction:column;gap:10px;align-items:center;justify-content:center;color:#999;font-size:14px}
 .page.done{min-height:0;background:#fff}
 .page.done .st{display:none}
-.text{padding:calc(env(safe-area-inset-top) + 14px) 20px 8px;font-size:18px;line-height:1.9;white-space:pre-wrap;word-break:break-word}
+.text{padding:calc(env(safe-area-inset-top) + 14px) 20px 8px;font-size:18px;line-height:1.65;white-space:pre-wrap;word-break:break-word}
 .text h2{font-size:20px;margin:0 0 14px}
+.text p{margin:0 0 10px;text-indent:2em}
 .spin{width:26px;height:26px;border:3px solid #ddd;border-top-color:#e93d82;border-radius:50%;animation:r .8s linear infinite}
 @keyframes r{to{transform:rotate(360deg)}}
 button{font:inherit;border:0;background:none;color:inherit}
@@ -132,24 +133,40 @@ function fail(wrap,msg){var st=wrap.querySelector('.st');
 function appendChapter(idx,urls,text){
  var pages=$('pages');
  if(DATA.kind==='novel'){
-  var paras=(text||'').split(/\\n\\n+/);
-  if(paras.length&&paras[0].replace(/\s+/g,'')===chapters[idx].label.replace(/\s+/g,''))paras.shift();
+  var paras=(text||'').split(/\\n\\n+/).filter(function(p){return p.trim()});
+  function norm(s){return s.replace(/\\s+/g,'').replace(/^第[0-9一二三四五六七八九十百千]+[章话回节]/,'').replace(/^[0-9一二三四五六七八九十百千]+[、.．:：]/,'')}
+  if(paras.length&&norm(paras[0])&&norm(paras[0])===norm(chapters[idx].label))paras.shift();
+  function makePage(withTitle){
+   var d=document.createElement('div');d.className='text';d.dataset.chapter=idx;
+   if(withTitle){var h=document.createElement('h2');h.textContent=chapters[idx].label;d.appendChild(h)}
+   pages.appendChild(d);return d}
+  function addPara(page,text){
+   var p=document.createElement('p');p.textContent=text;page.appendChild(p);return p}
   if(mode==='paged'){
-   var perPage=Math.max(200,Math.floor((window.innerHeight-110)/34)*Math.floor((window.innerWidth-40)/18));
-   var chunks=[],buf='';
-   paras.forEach(function(p){
-    while(p.length>perPage){if(buf){chunks.push(buf);buf=''}chunks.push(p.slice(0,perPage));p=p.slice(perPage)}
-    if(buf.length+p.length+2>perPage){chunks.push(buf);buf=p}else buf=buf?buf+'\\n\\n'+p:p});
-   if(buf)chunks.push(buf);
-   chunks.forEach(function(chunk,i){
-    var d=document.createElement('div');d.className='text';d.dataset.chapter=idx;
-    if(i===0){var h=document.createElement('h2');h.textContent=chapters[idx].label;d.appendChild(h)}
-    d.appendChild(document.createTextNode(chunk));pages.appendChild(d)});
+   // 实测分页：逐段塞进页面，超出页高就换下一页，上下留白每页一致
+   var page=makePage(true);
+   paras.forEach(function(para){
+    var rest=para;
+    while(rest){
+     var p=addPara(page,rest);
+     if(page.scrollHeight<=page.clientHeight)break;
+     page.removeChild(p);
+     if(page.querySelectorAll('p').length===0){
+      // 单段比一页还长：按行高估算切开
+      var lines=Math.max(1,Math.floor((page.clientHeight-40)/30));
+      var perLine=Math.max(10,Math.floor((window.innerWidth-40)/18));
+      var cut=lines*perLine;
+      addPara(page,rest.slice(0,cut));
+      rest=rest.slice(cut);
+      page=makePage(false);
+     }else{
+      page=makePage(false);
+     }
+    }
+   });
   }else{
-   var div=document.createElement('div');div.className='text';div.dataset.chapter=idx;
-   var h=document.createElement('h2');h.textContent=chapters[idx].label;div.appendChild(h);
-   div.appendChild(document.createTextNode(text||''));
-   pages.appendChild(div);
+   var div=makePage(true);
+   paras.forEach(function(para){addPara(div,para)});
   }
   loadedTo=idx;updateTail();return;
  }
