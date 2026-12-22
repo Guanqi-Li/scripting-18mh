@@ -1002,7 +1002,7 @@ function RootView() {
 
   async function openSettings() {
     const choice = await Dialog.actionSheet({
-      title: "设置",
+      title: `设置（解密：${(globalThis as { __18mhNative?: string }).__18mhNative ?? "未测"}）`,
       actions: [
         { label: "修改站点域名" },
         { label: "清理图片缓存", destructive: true },
@@ -1041,7 +1041,7 @@ function RootView() {
   return <NavigationStack>
     <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
       background="systemBackground" navigationContainerBackground="systemBackground"
-      navigationTitle={activeTab.key === "home" ? `禁漫天堂 1.7.3 ${(globalThis as { __18mhNative?: string }).__18mhNative ?? ""}` : activeTab.title}
+      navigationTitle={activeTab.key === "home" ? `禁漫天堂 1.7.4 ${(globalThis as { __18mhNative?: string }).__18mhNative ?? ""}` : activeTab.title}
       navigationBarTitleDisplayMode="inline"
       toolbar={{
         cancellationAction: <Button title="退出" action={() => dismiss()} />,
