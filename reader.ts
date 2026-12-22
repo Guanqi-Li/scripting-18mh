@@ -109,12 +109,19 @@ function decodeImage(url,buf){var bytes=new Uint8Array(buf);
  return new Blob([out],{type:mime})}
 // ---- 图片懒加载 ----
 var queue=[],active=0;
-function pump(){while(active<4&&queue.length){var job=queue.shift();active++;
- job().then(function(){active--;pump()},function(){active--;pump()})}}
+function pump(){while(active<4&&queue.length){
+ // 离当前屏幕最近的先加载，快速滑到底时底部的图不用等上面排队
+ var best=0,bestDist=1e18;
+ queue.forEach(function(job,i){
+  var rect=job.wrap.getBoundingClientRect();
+  var dist=Math.abs(rect.top+rect.height/2-window.innerHeight/2);
+  if(dist<bestDist){bestDist=dist;best=i}});
+ var job=queue.splice(best,1)[0];active++;
+ job.run().then(function(){active--;pump()},function(){active--;pump()})}}
 var io=new IntersectionObserver(function(entries){
  entries.forEach(function(e){if(e.isIntersecting){io.unobserve(e.target);loadPage(e.target)}})
-},{rootMargin:'900px'});
-function loadPage(wrap){queue.push(function(){return fetchPage(wrap)});pump()}
+},{rootMargin:'500px'});
+function loadPage(wrap){queue.push({wrap:wrap,run:function(){return fetchPage(wrap)}});pump()}
 function fetchPage(wrap){
  var url=wrap.dataset.url,st=wrap.querySelector('.st');
  st.innerHTML='<div class="spin"></div><div>加载中</div>';

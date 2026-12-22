@@ -1505,7 +1505,7 @@ function RootView() {
 
   async function openSettings() {
     const choice = await Dialog.actionSheet({
-      title: "设置 · 版本 1.24.1",
+      title: "设置 · 版本 1.24.2",
       actions: [
         { label: "修改站点域名" },
         { label: "清理图片缓存", destructive: true },

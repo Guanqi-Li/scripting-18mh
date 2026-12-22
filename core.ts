@@ -315,6 +315,7 @@ export function parseDetail(html: string, base: string, self: Item): Detail {
 export function parseComicImages(html: string, base: string): string[] {
   const images: string[] = []
   for (const tag of html.match(/<img\b[^>]*>/gi) ?? []) {
+    if (/apd__|APP下载|app_download/i.test(tag)) continue
     const candidates = ["data-src", "data-original", "data-lazy-src", "src"]
       .map(name => attr(tag, name))
       .filter(Boolean)
