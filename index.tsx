@@ -111,7 +111,7 @@ const TABS: { key: TabKey; title: string; icon: string; path: string; cols: numb
   { key: "mv", title: "视频", icon: "play.rectangle.fill", path: "/mv/all", cols: 2 },
 ]
 
-const pageCache = new Map<string, { items: Item[]; page: number; total: number; filters?: ReturnType<typeof parseFilters>; selected?: Record<string, string>; basePath?: string; query?: Record<string, string> }>()
+const pageCache = new Map<string, { items: Item[]; page: number; total: number; filters?: ReturnType<typeof parseFilters>; selected?: Record<string, string>; basePath?: string; query?: Record<string, string>; rowSel?: Record<string, { label: string; href?: string; key?: string; value?: string }> }>()
 const homeCache: { sections: { kind: Kind; items: Item[] }[] } = { sections: [] }
 
 // 参考 Pix-Scripting 的做法：解密后落盘，显示走 Image filePath 让系统原生解码，
@@ -644,7 +644,7 @@ function ListPage({ tab, active, epoch, resetSignal }: {
     : cached?.basePath ?? tab.path)
   const query = useRef<Record<string, string>>(cached?.query ?? {})
   const currentUrl = useRef(cached?.basePath ?? tab.path)
-  const rowSel = useRef<Record<string, { label: string; href?: string; key?: string; value?: string }>>({})
+  const rowSel = useRef<Record<string, { label: string; href?: string; key?: string; value?: string }>>(pending ? { tag: { label: pending.label, href: `/${tab.key}/tag/${encodeURIComponent(pending.label)}` } } : cached?.rowSel ?? {})
   function rebuildFilterUrl() {
     // 同一行后选替换先选，不同行组合；每次从各行当前选择重建网址
     const hrefOf = (row: string) => {
@@ -657,6 +657,26 @@ function ListPage({ tab, active, epoch, resetSignal }: {
       if (o.key && o.value) nextQuery[o.key] = o.value
     }
     query.current = nextQuery
+  }
+  // 分类/标签/排序的链接选项在原站是整页跳转、互斥（服务端不认组合）：
+  // 点了其中一行的链接选项，其它链接行的高亮复位到默认，避免亮着却不生效；
+  // 状态/字数/时长/字幕等参数行可与链接行任意组合，不受影响。
+  function applyPick(rowName: string, option: { label: string; href?: string; key?: string; value?: string }) {
+    const nextSelected = { ...selected.value, [rowName]: option.label }
+    const nextRowSel = { ...rowSel.current, [rowName]: option }
+    const isPathPick = !!option.href && option.label !== "全部"
+    if (isPathPick) {
+      for (const row of filters.value) {
+        if (row.name === rowName) continue
+        if (nextRowSel[row.name]?.href) {
+          delete nextRowSel[row.name]
+          nextSelected[row.name] = row.options[0].label
+        }
+      }
+    }
+    rowSel.current = nextRowSel
+    selected.setValue(nextSelected)
+    rebuildFilterUrl()
   }
   const selected = useObservable<Record<string, string>>(pending ? { tag: pending.label } : cached?.selected ?? {})
 
@@ -671,7 +691,7 @@ function ListPage({ tab, active, epoch, resetSignal }: {
     try {
       const qs = Object.entries(query.current).filter(([, v]) => v)
         .map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join("&")
-      const rawPath = nextPage <= 1 ? basePath.current : `${basePath.current}/page/${nextPage}`
+      const rawPath = nextPage <= 1 ? basePath.current : /^\/(comic|mv|novel|drama|cartoon)\/all$/.test(basePath.current) ? `${basePath.current}/page/${nextPage}` : `${basePath.current}/${nextPage}`
       // 状态/排序等前端筛选要带 _feed=1，站点才按条件组合取数，否则只认路径那一个
       const path = qs ? `${rawPath}?${qs}&_feed=1` : rawPath
       currentUrl.current = path
@@ -698,7 +718,7 @@ function ListPage({ tab, active, epoch, resetSignal }: {
       } else {
         items.setValue(cards)
       }
-      pageCache.set(tab.key, { items: items.value, page: page.value, total: total.value, filters: filters.value, selected: selected.value, basePath: basePath.current, query: query.current })
+      pageCache.set(tab.key, { items: items.value, page: page.value, total: total.value, filters: filters.value, selected: selected.value, basePath: basePath.current, query: query.current, rowSel: rowSel.current })
       if (!cards.length && !append) error.setValue("没有解析到内容，站点可能改版了")
     } catch (caught) {
       error.setValue(errorText(caught))
@@ -736,6 +756,7 @@ function ListPage({ tab, active, epoch, resetSignal }: {
       if (pendingTag?.kind === tab.key) {
         basePath.current = `/${tab.key}/tag/${encodeURIComponent(pendingTag.label)}`
         selected.setValue({ tag: pendingTag.label })
+        rowSel.current = { tag: { label: pendingTag.label, href: basePath.current } }
         query.current = {}
         pendingTag = null
       }
@@ -757,10 +778,8 @@ function ListPage({ tab, active, epoch, resetSignal }: {
               {row.options.map(option => {
                 const activeOption = (selected.value[row.name] ?? row.options[0].label) === option.label
                 return <Button key={option.label} buttonStyle="plain" action={() => {
-                  selected.setValue({ ...selected.value, [row.name]: option.label })
-                  rowSel.current = { ...rowSel.current, [row.name]: option }
-                  rebuildFilterUrl()
-                  pageCache.set(tab.key, { items: items.value, page: page.value, total: total.value, filters: filters.value, selected: selected.value, basePath: basePath.current, query: query.current })
+                  applyPick(row.name, option)
+                  pageCache.set(tab.key, { items: items.value, page: page.value, total: total.value, filters: filters.value, selected: selected.value, basePath: basePath.current, query: query.current, rowSel: rowSel.current })
                   void load(1, false)
                 }}>
                   <Text font="footnote" padding={{ horizontal: 12, vertical: 6 }}
@@ -773,9 +792,7 @@ function ListPage({ tab, active, epoch, resetSignal }: {
                 void Navigation.present({
                   element: <TagPickerView kind={tab.key} title={tab.title}
                     onPick={(label, href) => {
-                      selected.setValue({ ...selected.value, tag: label })
-                      rowSel.current = { ...rowSel.current, tag: { label, href } }
-                      rebuildFilterUrl()
+                      applyPick("tag", { label, href })
                       void load(1, false)
                     }} />,
                   modalPresentationStyle: "fullScreen",
@@ -1556,7 +1573,7 @@ function RootView() {
 
   async function openSettings() {
     const choice = await Dialog.actionSheet({
-      title: "设置 · 版本 1.25.7",
+      title: "设置 · 版本 1.25.8",
       actions: [
         { label: "修改站点域名" },
         { label: "清理图片缓存", destructive: true },
