@@ -1,5 +1,5 @@
 import {
-  Button, HStack, Image, LazyVGrid, Navigation,
+  Button, GeometryReader, HStack, Image, LazyVGrid, Navigation,
   NavigationStack, ProgressView, Rectangle, Script, ScrollView,
   Spacer, Text, TextField, VideoPlayer, VStack, ZStack,
   useEffect, useMemo, useObservable, useRef, useState,
@@ -37,7 +37,7 @@ import {
   parseCards, parseComicImages, parseDetail, parseHome, parseNovelText,
   parseTotalPages,
 } from "./core"
-import { decodeSiteImage } from "./aes"
+import { decodeSiteImageAsync } from "./aes"
 
 const ACCENT = "#e93d82"
 const BASE_KEY = "18mh.base.v1"
@@ -100,7 +100,7 @@ async function loadImage(url: string): Promise<LoadedImage | null> {
   const inflight = imageInflight.get(url)
   if (inflight) return inflight
   const task = (async () => {
-    if (imageActive >= 6) await new Promise<void>(resolve => imageWaiters.push(resolve))
+    if (imageActive >= 3) await new Promise<void>(resolve => imageWaiters.push(resolve))
     imageActive++
     try {
       // 图片站多半校验 Referer，Image 的 imageUrl 带不了请求头，
@@ -115,7 +115,7 @@ async function loadImage(url: string): Promise<LoadedImage | null> {
       const bytes = data.toUint8Array()
       if (!bytes) return null
       // .bnc 是 AES 加密图，先解密再转 UIImage。
-      const plain = decodeSiteImage(url, bytes)
+      const plain = await decodeSiteImageAsync(url, bytes)
       const plainData = runtime.Data?.fromUint8Array(plain)
       const image = plainData ? runtime.UIImage?.fromData(plainData) ?? null : null
       if (image) imageCache.set(url, image)
@@ -836,7 +836,7 @@ function RootView() {
   return <NavigationStack>
     <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
       background="systemBackground" navigationContainerBackground="systemBackground"
-      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.2.0" : activeTab.title}
+      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.2.1" : activeTab.title}
       navigationBarTitleDisplayMode="inline"
       toolbar={{
         cancellationAction: <Button title="退出" action={() => dismiss()} />,
@@ -870,7 +870,21 @@ function RootView() {
       </VStack>
 
       <Rectangle fill="separator" frame={{ height: 0.5 }} />
-      <HStack spacing={0} padding={{ top: 4, bottom: 4 }} background="systemBackground">
+      <GeometryReader frame={{ height: 46 }}>
+        {proxy => {
+          const itemWidth = proxy.size.width / TABS.length
+          const selectedIndex = Math.max(0,
+            TABS.findIndex(tab => tab.key === selection.value))
+          return <ZStack alignment="topLeading"
+            frame={{ width: proxy.size.width, height: 46 }}
+            background="systemBackground">
+            <Rectangle fill={ACCENT} opacity={0.14}
+              frame={{ width: itemWidth - 12, height: 38 }}
+              clipShape={{ type: "rect", cornerRadius: 12 }}
+              offset={{ x: selectedIndex * itemWidth + 6, y: 4 }}
+              animation={{ animation: easeOut(0.28), value: selectedIndex }} />
+            <HStack spacing={0} padding={{ top: 4, bottom: 4 }}
+              frame={{ width: proxy.size.width, height: 46 }}>
         {TABS.map(tab => {
           const selected = selection.value === tab.key
           const pressed = pressedTab.value === tab.key
@@ -893,7 +907,10 @@ function RootView() {
             </VStack>
           </Button>
         })}
-      </HStack>
+            </HStack>
+          </ZStack>
+        }}
+      </GeometryReader>
     </VStack>
   </NavigationStack>
 }

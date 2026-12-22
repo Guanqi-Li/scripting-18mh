@@ -56,6 +56,11 @@ function expandKey(key: Uint8Array): Uint8Array {
   return roundKeys
 }
 
+const MUL: Record<number, Uint8Array> = {}
+for (const factor of [9, 11, 13, 14]) {
+  MUL[factor] = Uint8Array.from({ length: 256 }, (_, i) => gfMul(i, factor))
+}
+
 function decryptBlock(block: Uint8Array, roundKeys: Uint8Array): Uint8Array {
   const state = new Uint8Array(block)
   const addRoundKey = (round: number) => {
@@ -79,10 +84,10 @@ function decryptBlock(block: Uint8Array, roundKeys: Uint8Array): Uint8Array {
       const b = state[col * 4 + 1]
       const c = state[col * 4 + 2]
       const d = state[col * 4 + 3]
-      state[col * 4] = gfMul(a, 14) ^ gfMul(b, 11) ^ gfMul(c, 13) ^ gfMul(d, 9)
-      state[col * 4 + 1] = gfMul(a, 9) ^ gfMul(b, 14) ^ gfMul(c, 11) ^ gfMul(d, 13)
-      state[col * 4 + 2] = gfMul(a, 13) ^ gfMul(b, 9) ^ gfMul(c, 14) ^ gfMul(d, 11)
-      state[col * 4 + 3] = gfMul(a, 11) ^ gfMul(b, 13) ^ gfMul(c, 9) ^ gfMul(d, 14)
+      state[col * 4] = MUL[14][a] ^ MUL[11][b] ^ MUL[13][c] ^ MUL[9][d]
+      state[col * 4 + 1] = MUL[9][a] ^ MUL[14][b] ^ MUL[11][c] ^ MUL[13][d]
+      state[col * 4 + 2] = MUL[13][a] ^ MUL[9][b] ^ MUL[14][c] ^ MUL[11][d]
+      state[col * 4 + 3] = MUL[11][a] ^ MUL[13][b] ^ MUL[9][c] ^ MUL[14][d]
     }
   }
   const copy = new Uint8Array(state)
@@ -151,4 +156,29 @@ export function decodeSiteImage(url: string, bytes: Uint8Array): Uint8Array {
   }
   const plain = aesCbcDecrypt(bytes, "f5d965df75336270", "97b60394abc2fbe1")
   return isPlainImage(plain) ? plain : bytes
+}
+
+const yieldToUI = () => new Promise<void>(resolve => setTimeout(resolve, 0))
+
+/** 分片解密：每解 32KB 让出一次主线程，加载时滑动不卡。 */
+export async function decodeSiteImageAsync(
+  url: string, bytes: Uint8Array,
+): Promise<Uint8Array> {
+  if (isPlainImage(bytes)) return bytes
+  const isBnc = /\.bnc(\?|$)/i.test(url)
+  const roundKeys = expandKey(asciiBytes(isBnc ? "525202f9149e061d" : "f5d965df75336270"))
+  let previous = isBnc ? null : asciiBytes("97b60394abc2fbe1")
+  const out = new Uint8Array(bytes.length)
+  for (let offset = 0; offset + 16 <= bytes.length; offset += 16) {
+    const block = bytes.subarray(offset, offset + 16)
+    const plain = decryptBlock(block, roundKeys)
+    if (previous) {
+      for (let i = 0; i < 16; i++) plain[i] ^= previous[i]
+      previous = new Uint8Array(block)
+    }
+    out.set(plain, offset)
+    if (offset > 0 && offset % 32768 === 0) await yieldToUI()
+  }
+  if (isBnc) return stripPkcs7(out)
+  return isPlainImage(out) ? out : bytes
 }
