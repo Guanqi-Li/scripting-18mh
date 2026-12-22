@@ -109,7 +109,11 @@ type LoadedImage = { path: string; width: number; height: number; image?: ThumbI
 const imageCache = new Map<string, LoadedImage>()
 const imageInflight = new Map<string, Promise<LoadedImage | null>>()
 let imageActive = 0
-const imageWaiters: (() => void)[] = []
+const imageWaiters: { url: string; resolve: () => void }[] = []
+function boostImage(url: string) {
+  const index = imageWaiters.findIndex(waiter => waiter.url === url)
+  if (index > 0) imageWaiters.unshift(imageWaiters.splice(index, 1)[0])
+}
 
 function cacheDir(): string | null {
   const docs = runtime.FileManager?.documentsDirectory
@@ -255,7 +259,7 @@ async function loadImage(url: string, needSize = false): Promise<LoadedImage | n
   const inflight = imageInflight.get(url)
   if (inflight) return inflight
   const task = (async () => {
-    if (imageActive >= 6) await new Promise<void>(resolve => imageWaiters.push(resolve))
+    if (imageActive >= 6) await new Promise<void>(resolve => imageWaiters.push({ url, resolve }))
     imageActive++
     try {
       const response = await fetch(url, {
@@ -287,7 +291,7 @@ async function loadImage(url: string, needSize = false): Promise<LoadedImage | n
       return null
     } finally {
       imageActive--
-      imageWaiters.shift()?.()
+      imageWaiters.shift()?.resolve()
       imageInflight.delete(url)
     }
   })()
@@ -359,7 +363,7 @@ function RemoteImage({ url, height, enabled = true }: { url: string; height?: nu
   }
   if (!image.value) return <ZStack onScrollVisibilityChange={{
       threshold: 0.1,
-      onChanged: (visible: boolean) => { if (visible) startLoad(); else cancelLoad() },
+      onChanged: (visible: boolean) => { if (visible) { boostImage(url); startLoad() } else cancelLoad() },
     }}>
     <ImagePlaceholder height={height ?? 240} />
   </ZStack>
@@ -1200,7 +1204,7 @@ function RootView() {
   return <NavigationStack>
     <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
       background="systemBackground" navigationContainerBackground="systemBackground"
-      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.15.2" : activeTab.title}
+      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.15.3" : activeTab.title}
       navigationBarTitleDisplayMode="inline"
       toolbar={{
         cancellationAction: <Button title="退出" action={() => dismiss()} />,
