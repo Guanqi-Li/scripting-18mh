@@ -167,6 +167,7 @@ function ensureCacheDir(): Promise<void> {
 async function clearImageCache(): Promise<void> {
   imageCache.clear()
   diskMiss.clear()
+  thumbQueued.clear()
   const dir = cacheDir()
   if (dir && runtime.FileManager) {
     try { await runtime.FileManager.remove(dir) } catch { /* already gone */ }
@@ -192,6 +193,24 @@ async function decryptImage(url: string, bytes: Uint8Array): Promise<Uint8Array>
 function thumbPath(url: string): string | null {
   const base = cacheBase(url)
   return base ? `${base}.thumb.jpg` : null
+}
+function existingThumb(url: string): string | null {
+  const thumb = thumbPath(url)
+  if (!thumb) return null
+  try { return runtime.FileManager?.existsSync?.(thumb) ? thumb : null } catch { return null }
+}
+// 缩略图生成（fromFile 解码 + preparingThumbnail + JPEG 编码）是主线程同步工作，
+// 不能挡在图片显示前面：原图先显示，缩略图排低优先级串行队列慢慢生成，
+// 每张之间让出 150ms，下次打开直接用小图。
+let thumbChain: Promise<void> = Promise.resolve()
+const thumbQueued = new Set<string>()
+function scheduleThumb(url: string, plainPath: string): void {
+  if (thumbQueued.has(url) || existingThumb(url)) return
+  thumbQueued.add(url)
+  thumbChain = thumbChain
+    .then(() => new Promise<void>(resolve => setTimeout(resolve, 150)))
+    .then(() => ensureThumb(url, plainPath))
+    .then(() => { thumbQueued.delete(url) }, () => { thumbQueued.delete(url) })
 }
 async function ensureThumb(url: string, plainPath: string): Promise<string> {
   const thumb = thumbPath(url)
@@ -224,8 +243,9 @@ async function loadImage(url: string, needSize = false): Promise<LoadedImage | n
   }
   const onDisk = cachedFilePath(url)
   if (onDisk) {
-    const displayPath = needSize ? onDisk : await ensureThumb(url, onDisk)
-    const loaded = loadedFromPath(displayPath, needSize)
+    const thumb = needSize ? null : existingThumb(url)
+    if (!needSize && !thumb) scheduleThumb(url, onDisk)
+    const loaded = loadedFromPath(thumb ?? onDisk, needSize)
     imageCache.set(url, loaded)
     return loaded
   }
@@ -252,8 +272,8 @@ async function loadImage(url: string, needSize = false): Promise<LoadedImage | n
       await ensureCacheDir()
       await runtime.FileManager.writeAsBytes(path, plain)
       diskMiss.delete(url)
-      const displayPath = needSize ? path : await ensureThumb(url, path)
-      const loaded = loadedFromPath(displayPath, needSize)
+      if (!needSize) scheduleThumb(url, path)
+      const loaded = loadedFromPath(path, needSize)
       imageCache.set(url, loaded)
       return loaded
     } catch {
@@ -288,7 +308,7 @@ function ImagePlaceholder({ height, failed }: { height: number; failed?: boolean
 function RemoteImage({ url, height }: { url: string; height?: number }) {
   const initial = useMemo(() => imageCache.get(url)
     ?? (() => {
-      const path = cachedFilePath(url)
+      const path = (height ? existingThumb(url) : null) ?? cachedFilePath(url)
       if (!path) return null
       const loaded = loadedFromPath(path, !height)
       imageCache.set(url, loaded)
@@ -323,7 +343,7 @@ function RemoteImage({ url, height }: { url: string; height?: number }) {
   }
   if (!image.value) return <ImagePlaceholder height={height ?? 240} />
   if (height) {
-    return <Image key={image.value.path} filePath={image.value.path} resizable scaleToFill
+    return <Image key={image.value.path} filePath={image.value.path} resizable scaleToFit
       frame={{ maxWidth: "infinity", height }}
       clipShape={{ type: "rect", cornerRadius: 8 }} />
   }
@@ -1010,7 +1030,7 @@ function RootView() {
   return <NavigationStack>
     <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
       background="systemBackground" navigationContainerBackground="systemBackground"
-      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.5.0" : activeTab.title}
+      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.5.2" : activeTab.title}
       navigationBarTitleDisplayMode="inline"
       toolbar={{
         cancellationAction: <Button title="退出" action={() => dismiss()} />,
@@ -1035,8 +1055,10 @@ function RootView() {
       }}>
       {notice.value ? <Text font="caption" foregroundStyle="secondaryLabel"
         padding={{ horizontal: 12, vertical: 6 }}>{notice.value}</Text> : null}
+      <ZStack alignment="bottom"
+        frame={{ width: screenWidth(), maxHeight: "infinity" }}>
       <VStack key={activeTab.key} spacing={0}
-        frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
+        frame={{ width: screenWidth(), maxHeight: "infinity" }}
         transition={fadeTransition()}>
         {activeTab.key === "home"
           ? <HomePage active epoch={epoch.value} />
@@ -1049,7 +1071,8 @@ function RootView() {
 >
         <HStack spacing={0}
           frame={{ width: (screenWidth()) - 28, height: 44 }}
-          glassEffect="capsule">
+          background="rgba(255,255,255,0.78)" clipShape="capsule"
+          shadow={{ color: "rgba(0,0,0,0.12)", radius: 12, x: 0, y: 4 }}>
           {TABS.map(tab => {
             const selected = selection.value === tab.key
             const pressed = pressedTab.value === tab.key
@@ -1086,6 +1109,7 @@ function RootView() {
             animation: easeOut(0.28),
             value: TABS.findIndex(tab => tab.key === selection.value),
           }} />}
+      </ZStack>
       </ZStack>
     </VStack>
   </NavigationStack>
