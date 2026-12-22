@@ -42,6 +42,7 @@ button{font:inherit;border:0;background:none;color:inherit}
 #pages.paged .page img{width:100%}
 #pages.paged .text{flex:0 0 100vw;width:100vw;height:100dvh;scroll-snap-align:start;overflow:hidden;padding:calc(env(safe-area-inset-top) + 14px) 20px 14px}
 body.paged #tail{display:none}
+#edge{position:fixed;left:0;top:0;width:28px;height:100dvh;z-index:15;touch-action:none}
 #catalog{position:fixed;inset:0;z-index:20;background:#fff;display:none;flex-direction:column}
 #catalog.open{display:flex}
 #catHead{display:flex;align-items:center;padding:calc(env(safe-area-inset-top) + 12px) 16px 12px;border-bottom:1px solid #eee;font-weight:600}
@@ -49,7 +50,7 @@ body.paged #tail{display:none}
 #catList button{display:block;width:100%;text-align:left;padding:13px 16px;font-size:15px;border-bottom:1px solid #f2f2f2}
 #catList button.cur{color:#e93d82;font-weight:600}
 </style></head><body>
-<div id="pages"></div><div id="tail">正在加载章节…</div>
+<div id="edge"></div><div id="pages"></div><div id="tail">正在加载章节…</div>
 <div class="bar" id="top"><button id="back">‹ 返回</button><div id="title"></div><div style="width:64px"></div></div>
 <div class="bar" id="bottom"><button id="prev">上一章</button><button id="catBtn">目录</button><button id="modeBtn"></button><button id="next">下一章</button></div>
 <div id="catalog"><div id="catHead"><span style="flex:1">目录</span><button id="catClose" style="font-size:16px;padding:6px 10px">关闭</button></div><div id="catList"></div></div>
@@ -280,6 +281,21 @@ function edgeEnd(){
  }}
 document.addEventListener('pointerup',edgeEnd,{capture:true});
 document.addEventListener('pointercancel',edgeEnd,{capture:true});
+var edgeEl=$('edge');
+edgeEl.addEventListener('touchstart',function(e){
+ var t=e.touches[0];edge={x:t.clientX,y:t.clientY,dx:0}},{passive:true});
+edgeEl.addEventListener('touchmove',function(e){
+ if(!edge)return;
+ var t=e.touches[0];
+ var dx=Math.max(0,t.clientX-edge.x);
+ if(Math.abs(t.clientY-edge.y)>80&&dx<20){edge=null;document.body.style.transform='';return}
+ edge.dx=dx;
+ document.body.style.transition='none';
+ document.body.style.transform='translateX('+dx+'px)';
+ document.body.style.boxShadow='-8px 0 24px rgba(0,0,0,0.18)';
+ e.preventDefault()},{passive:false});
+edgeEl.addEventListener('touchend',edgeEnd);
+edgeEl.addEventListener('touchcancel',edgeEnd);
 // 按钮
 $('back').onclick=function(){bridge('close')};
 $('prev').onclick=function(){requestChapter(cur-1,false)};
