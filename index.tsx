@@ -193,19 +193,22 @@ type WebController = {
   evaluateJavaScript(js: string): Promise<unknown>
   dispose(): void
 }
-let decryptor: WebController | null = null
-let decryptorReady = false
+const decryptors = new Set<WebController>()
+const decryptorReadySet = new Set<WebController>()
+let decryptorRound = 0
 let decryptSeq = 0
 const decryptPending = new Map<string, (plain: Uint8Array | null) => void>()
 function decryptViaWeb(url: string, bytes: Uint8Array): Promise<Uint8Array | null> {
-  if (!decryptor || !decryptorReady || !runtime.Data) return Promise.resolve(null)
+  const pool = [...decryptorReadySet]
+  if (!pool.length || !runtime.Data) return Promise.resolve(null)
+  const decryptor = pool[decryptorRound++ % pool.length]
   const id = `d${++decryptSeq}`
   return new Promise(resolve => {
     const timer = setTimeout(() => { decryptPending.delete(id); resolve(null) }, 8000)
     decryptPending.set(id, plain => { clearTimeout(timer); resolve(plain) })
     try {
       const b64 = runtime.Data!.fromUint8Array(bytes).toBase64String()
-      void decryptor!.evaluateJavaScript(
+      void decryptor.evaluateJavaScript(
         `window.__decrypt(${JSON.stringify(id)}, ${JSON.stringify(url)}, ${JSON.stringify(b64)}); return true`)
         .catch(() => { decryptPending.delete(id); clearTimeout(timer); resolve(null) })
     } catch {
@@ -221,11 +224,11 @@ function DecryptorHost() {
   }, [])
   useEffect(() => {
     if (!controller) return
-    decryptor = controller
+    decryptors.add(controller)
     void (async () => {
       await controller.addScriptMessageHandler("decryptor", (raw: unknown) => {
         const msg = raw as { id?: string; data?: string; error?: string; ready?: boolean }
-        if (msg.ready) { decryptorReady = true; return true }
+        if (msg.ready) { decryptorReadySet.add(controller); return true }
         if (msg.id) {
           const resolve = decryptPending.get(msg.id)
           decryptPending.delete(msg.id)
@@ -243,8 +246,8 @@ function DecryptorHost() {
       await controller.loadHTML(decryptorHtml())
     })()
     return () => {
-      decryptorReady = false
-      if (decryptor === controller) decryptor = null
+      decryptorReadySet.delete(controller)
+      decryptors.delete(controller)
       try { controller.dispose() } catch { /* ignore */ }
     }
   }, [])
@@ -425,6 +428,10 @@ function RemoteImage({ url, height, enabled = true }: { url: string; height?: nu
     }
   }
 
+  useEffect(() => {
+    const fallback = setTimeout(() => startLoad(), 900)
+    return () => clearTimeout(fallback)
+  }, [])
   if (!image.value && failed.value) {
     return <Button buttonStyle="plain" action={() => {
       failed.setValue(false)
@@ -1571,10 +1578,10 @@ function RootView() {
   const pageFor = (tab: (typeof TABS)[number]) => <NavigationStack>
     <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
       background="systemBackground" navigationContainerBackground="systemBackground"
-      navigationTitle={tab.key === "home" ? "禁漫天堂 1.22.1" : tab.title}
+      navigationTitle={tab.key === "home" ? "禁漫天堂 1.22.2" : tab.title}
       navigationBarTitleDisplayMode="inline"
       toolbar={toolbarFor(tab)}>
-      <DecryptorHost />
+      <DecryptorHost /><DecryptorHost /><DecryptorHost />
       {notice.value ? <Text font="caption" foregroundStyle="secondaryLabel"
         padding={{ horizontal: 12, vertical: 6 }}>{notice.value}</Text> : null}
       {tab.key === "home"
@@ -1625,7 +1632,7 @@ function RootView() {
                 cancellationAction: <Button title="‹ 更多" action={() => moreKind.setValue(null)} />,
                 primaryAction: toolbarFor(moreActive).primaryAction,
               }}>
-              <DecryptorHost />
+              <DecryptorHost /><DecryptorHost /><DecryptorHost />
               <ListPage key={moreActive.key} tab={moreActive} active
                 epoch={epoch.value} resetSignal={resetSignal.value} />
             </VStack>
