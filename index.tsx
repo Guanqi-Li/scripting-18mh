@@ -864,8 +864,7 @@ function VideoBlock({ item, detail }: { item: Item; detail: Detail }) {
     const av = new runtime.AVPlayer()
     av.onReadyToPlay = () => {
       if (!alive) return
-      av.play()
-      setPlaying(true)
+      setPlaying(false)
     }
     av.onError = message => { if (alive) setError(message || "播放失败") }
     void (async () => {
@@ -1566,7 +1565,7 @@ function RootView() {
   return <NavigationStack>
     <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
       background="systemBackground" navigationContainerBackground="systemBackground"
-      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.20.9" : activeTab.title}
+      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.20.10" : activeTab.title}
       navigationBarTitleDisplayMode="inline"
       toolbar={{
         cancellationAction: <Button title="退出" action={() => dismiss()} />,
