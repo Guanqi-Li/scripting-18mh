@@ -835,8 +835,10 @@ function VideoBlock({ item, detail }: { item: Item; detail: Detail }) {
   }, [detail.playScript])
   useEffect(() => {
     if (stream.value && player) player.setSource(stream.value)
-    return () => { try { player?.dispose() } catch { /* already gone */ } }
   }, [stream.value])
+  useEffect(() => () => {
+    try { player?.dispose() } catch { /* already gone */ }
+  }, [])
 
   if (stream.value && player) {
     return <ZStack frame={{ maxWidth: "infinity", height: 220 }} background="black"
@@ -1173,10 +1175,10 @@ function DetailView({ initial }: { initial: Item }) {
                                   void load(target)
                                 }}>
                                 <Text font="footnote"
-                                  frame={{ maxWidth: "infinity", height: 38, alignment: "center" }}
+                                  frame={{ maxWidth: "infinity", height: 34, alignment: "center" }}
                                   foregroundStyle={ep.id === current.id ? "white" : "primary"}
-                                  background={ep.id === current.id ? ACCENT : "secondarySystemBackground"}
-                                  clipShape={{ type: "rect", cornerRadius: 10 }}>
+                                  background={ep.id === current.id ? ACCENT : "systemBackground"}
+                                  clipShape={{ type: "rect", cornerRadius: 17 }}>
                                   {`第${ep.n}集`}
                                 </Text>
                               </Button>)}
@@ -1468,7 +1470,7 @@ function RootView() {
   return <NavigationStack>
     <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
       background="systemBackground" navigationContainerBackground="systemBackground"
-      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.20.0" : activeTab.title}
+      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.20.1" : activeTab.title}
       navigationBarTitleDisplayMode="inline"
       toolbar={{
         cancellationAction: <Button title="退出" action={() => dismiss()} />,
