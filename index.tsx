@@ -949,7 +949,7 @@ function RootView() {
   return <NavigationStack>
     <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
       background="systemBackground" navigationContainerBackground="systemBackground"
-      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.4.2" : activeTab.title}
+      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.4.3" : activeTab.title}
       navigationBarTitleDisplayMode="inline"
       toolbar={{
         cancellationAction: <Button title="退出" action={() => dismiss()} />,
@@ -974,7 +974,6 @@ function RootView() {
       }}>
       {notice.value ? <Text font="caption" foregroundStyle="secondaryLabel"
         padding={{ horizontal: 12, vertical: 6 }}>{notice.value}</Text> : null}
-      <ZStack alignment="bottom" frame={{ maxWidth: "infinity", maxHeight: "infinity" }}>
       <VStack key={activeTab.key} spacing={0}
         frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
         transition={fadeTransition()}>
@@ -1032,7 +1031,6 @@ function RootView() {
             animation: easeOut(0.28),
             value: TABS.findIndex(tab => tab.key === selection.value),
           }} /> : null}
-      </ZStack>
       </ZStack>
     </VStack>
   </NavigationStack>
