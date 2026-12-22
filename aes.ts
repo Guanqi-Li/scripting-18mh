@@ -184,12 +184,14 @@ export async function decodeSiteImageAsync(
 }
 
 /** 原生解密（node:crypto 的 AES 由系统实现，速度是纯 JS 的几十倍）。不可用时返回 null。 */
-export function decodeSiteImageNative(url: string, bytes: Uint8Array): Uint8Array | null {
+let nativeCrypto: Promise<unknown> | null = null
+export async function decodeSiteImageNative(url: string, bytes: Uint8Array): Promise<Uint8Array | null> {
   if (isPlainImage(bytes)) return bytes
   try {
-    const req = (globalThis as { require?: (name: string) => unknown }).require
-    if (!req) return null
-    const crypto = req("node:crypto") as {
+    if (!nativeCrypto) {
+      nativeCrypto = import("node:crypto").catch(() => null)
+    }
+    const crypto = await nativeCrypto as {
       createDecipheriv(algo: string, key: Uint8Array, iv: Uint8Array | null): {
         setAutoPadding(auto: boolean): void
         update(data: Uint8Array): Uint8Array
