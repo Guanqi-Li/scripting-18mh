@@ -813,7 +813,14 @@ function VideoBlock({ item, detail }: { item: Item; detail: Detail }) {
     if (!detail.stream && detail.playScript) {
       void (async () => {
         try {
-          const js = await fetchHtml(detail.playScript)
+          const response = await fetch(`${BASE}${detail.playScript}`, {
+            headers: { ...REQUEST_HEADERS, "Referer": `${BASE}${item.path}` },
+          })
+          if (!response.ok) throw new Error(`站点返回 ${response.status}`)
+          const data = await (response as {
+            data(): Promise<{ toRawString(enc?: string): string | null; toDecodedString(enc?: string): string }>
+          }).data()
+          const js = data.toRawString("utf-8") ?? data.toDecodedString("utf8") ?? ""
           const playUrl = parsePlayUrl(js)
           if (alive && playUrl) stream.setValue(`${BASE}${playUrl}`)
           else if (alive) diag.setValue(`播放脚本已拿到（${js.length} 字节）但没解析到地址`)
@@ -1430,7 +1437,7 @@ function RootView() {
   return <NavigationStack>
     <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
       background="systemBackground" navigationContainerBackground="systemBackground"
-      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.19.1" : activeTab.title}
+      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.19.2" : activeTab.title}
       navigationBarTitleDisplayMode="inline"
       toolbar={{
         cancellationAction: <Button title="退出" action={() => dismiss()} />,
