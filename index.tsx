@@ -1506,7 +1506,7 @@ function RootView() {
 
   async function openSettings() {
     const choice = await Dialog.actionSheet({
-      title: "设置",
+      title: "设置 · 版本 1.23.2",
       actions: [
         { label: "修改站点域名" },
         { label: "清理图片缓存", destructive: true },
@@ -1579,8 +1579,9 @@ function RootView() {
   const pageFor = (tab: (typeof TABS)[number]) => <NavigationStack>
     <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
       background="systemBackground" navigationContainerBackground="systemBackground"
-      navigationTitle={tab.key === "home" ? "禁漫天堂 1.23.1" : tab.title}
+      navigationTitle={tab.key === "home" ? "禁漫天堂" : tab.title}
       navigationBarTitleDisplayMode="inline"
+      toolbarBackgroundVisibility="hidden"
       toolbar={toolbarFor(tab)}>
       <DecryptorHost /><DecryptorHost />
       {notice.value ? <Text font="caption" foregroundStyle="secondaryLabel"
