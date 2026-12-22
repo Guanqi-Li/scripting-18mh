@@ -649,12 +649,24 @@ function ListPage({ tab, active, epoch, resetSignal }: {
       const qs = Object.entries(query.current).filter(([, v]) => v)
         .map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join("&")
       const rawPath = nextPage <= 1 ? basePath.current : `${basePath.current}/page/${nextPage}`
-      const path = qs ? `${rawPath}?${qs}` : rawPath
+      // 状态/排序等前端筛选要带 _feed=1，站点才按条件组合取数，否则只认路径那一个
+      const path = qs ? `${rawPath}?${qs}&_feed=1` : rawPath
       const html = await fetchHtml(path)
-      if (!filters.value.length) filters.setValue(parseFilters(html))
-      const cards = parseCards(html, BASE)
+      let wallHtml = html
+      let feedTotal = 0
+      if (qs) {
+        try {
+          const feed = JSON.parse(html) as { data?: { wall_html?: string; total_page?: number } }
+          if (feed.data?.wall_html) {
+            wallHtml = feed.data.wall_html
+            feedTotal = feed.data.total_page ?? 0
+          }
+        } catch { /* 不是 JSON 就按整页解析 */ }
+      }
+      if (!filters.value.length && !qs) filters.setValue(parseFilters(html))
+      const cards = parseCards(wallHtml, BASE)
         .filter(card => tab.key === "home" || card.kind === tab.key)
-      total.setValue(parseTotalPages(html))
+      total.setValue(feedTotal || parseTotalPages(html))
       page.setValue(nextPage)
       if (append) {
         const seen = new Set(items.value.map(item => `${item.kind}/${item.id}`))
@@ -1510,7 +1522,7 @@ function RootView() {
 
   async function openSettings() {
     const choice = await Dialog.actionSheet({
-      title: "设置 · 版本 1.25.3",
+      title: "设置 · 版本 1.25.4",
       actions: [
         { label: "修改站点域名" },
         { label: "清理图片缓存", destructive: true },
