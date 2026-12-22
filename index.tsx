@@ -18,6 +18,15 @@ const runtime = globalThis as {
   }
   UIImage?: { fromData(data: unknown): { width: number; height: number } | null }
   Data?: { fromUint8Array(bytes: Uint8Array): unknown }
+  Thread?: { runInBackground<T>(execute: () => T | Promise<T>): Promise<T> }
+  FileManager?: {
+    documentsDirectory: string
+    exists(path: string): Promise<boolean>
+    createDirectory(path: string, intermediate?: boolean): Promise<void>
+    readAsData(path: string): Promise<unknown>
+    writeAsBytes(path: string, bytes: Uint8Array): Promise<void>
+    remove(path: string): Promise<void>
+  }
 }
 const easeOut = (duration: number): Anim | undefined => {
   try { return runtime.Animation?.easeOut(duration) } catch { return undefined }
@@ -37,7 +46,7 @@ import {
   parseCards, parseComicImages, parseDetail, parseHome, parseNovelText,
   parseTotalPages,
 } from "./core"
-import { decodeSiteImageAsync } from "./aes"
+import { decodeSiteImage } from "./aes"
 
 const ACCENT = "#e93d82"
 const BASE_KEY = "18mh.base.v1"
@@ -94,6 +103,40 @@ const imageInflight = new Map<string, Promise<LoadedImage | null>>()
 let imageActive = 0
 const imageWaiters: (() => void)[] = []
 
+// 本地图片缓存：解密后的明文图存 documents，之后直接读本地，
+// 只有在设置里手动清理后才重新下载。
+function cacheDir(): string | null {
+  const docs = runtime.FileManager?.documentsDirectory
+  return docs ? `${docs}/18mh-image-cache` : null
+}
+function cachePath(url: string): string | null {
+  const dir = cacheDir()
+  if (!dir) return null
+  let hash = 5381
+  for (let i = 0; i < url.length; i++) hash = ((hash << 5) + hash + url.charCodeAt(i)) >>> 0
+  return `${dir}/${hash.toString(16)}-${url.length}.img`
+}
+let cacheDirReady: Promise<void> | null = null
+function ensureCacheDir(): Promise<void> {
+  if (!cacheDirReady) {
+    cacheDirReady = (async () => {
+      const dir = cacheDir()
+      if (dir && runtime.FileManager && !(await runtime.FileManager.exists(dir))) {
+        await runtime.FileManager.createDirectory(dir, true)
+      }
+    })().catch(() => {})
+  }
+  return cacheDirReady
+}
+async function clearImageCache(): Promise<void> {
+  imageCache.clear()
+  const dir = cacheDir()
+  if (dir && runtime.FileManager) {
+    try { await runtime.FileManager.remove(dir) } catch { /* already gone */ }
+  }
+  cacheDirReady = null
+}
+
 async function loadImage(url: string): Promise<LoadedImage | null> {
   const cached = imageCache.get(url)
   if (cached) return cached
@@ -103,8 +146,17 @@ async function loadImage(url: string): Promise<LoadedImage | null> {
     if (imageActive >= 3) await new Promise<void>(resolve => imageWaiters.push(resolve))
     imageActive++
     try {
-      // 图片站多半校验 Referer，Image 的 imageUrl 带不了请求头，
-      // 所以自己 fetch 下来转 UIImage 显示（文档：UIImage.fromData）。
+      const path = cachePath(url)
+      // 先查本地缓存，命中直接显示，不下载不解密。
+      if (path && runtime.FileManager) {
+        try {
+          if (await runtime.FileManager.exists(path)) {
+            const data = await runtime.FileManager.readAsData(path)
+            const image = runtime.UIImage?.fromData(data) ?? null
+            if (image) { imageCache.set(url, image); return image }
+          }
+        } catch { /* fall through to download */ }
+      }
       const response = await fetch(url, {
         headers: { ...REQUEST_HEADERS, "Referer": `${BASE}/` },
       })
@@ -114,8 +166,14 @@ async function loadImage(url: string): Promise<LoadedImage | null> {
       }).data()
       const bytes = data.toUint8Array()
       if (!bytes) return null
-      // .bnc 是 AES 加密图，先解密再转 UIImage。
-      const plain = await decodeSiteImageAsync(url, bytes)
+      // 解密是纯计算，放后台线程，不占主线程（文档 Thread.runInBackground）。
+      const plain = runtime.Thread
+        ? await runtime.Thread.runInBackground(() => decodeSiteImage(url, bytes))
+        : decodeSiteImage(url, bytes)
+      if (path && runtime.FileManager) {
+        void ensureCacheDir().then(() =>
+          runtime.FileManager!.writeAsBytes(path, plain)).catch(() => {})
+      }
       const plainData = runtime.Data?.fromUint8Array(plain)
       const image = plainData ? runtime.UIImage?.fromData(plainData) ?? null : null
       if (image) imageCache.set(url, image)
@@ -150,12 +208,15 @@ function RemoteImage({ url, height }: { url: string; height?: number }) {
   useEffect(() => {
     if (image.value) return
     let alive = true
-    void loadImage(url).then(loaded => {
+    const timer = setTimeout(() => {
+      if (!alive) return
+      void loadImage(url).then(loaded => {
       if (!alive) return
       if (loaded) image.setValue(loaded)
-      else failed.setValue(true)
-    })
-    return () => { alive = false }
+        else failed.setValue(true)
+      })
+    }, 60)
+    return () => { alive = false; clearTimeout(timer) }
   }, [url])
 
   if (!image.value && failed.value && height) {
@@ -811,6 +872,22 @@ function RootView() {
   const epoch = useObservable(0)
   const notice = useObservable("")
 
+  async function openSettings() {
+    const choice = await Dialog.actionSheet({
+      title: "设置",
+      actions: [
+        { label: "修改站点域名" },
+        { label: "清理图片缓存", destructive: true },
+      ],
+    })
+    if (choice === 0) await editBase()
+    else if (choice === 1) {
+      await clearImageCache()
+      epoch.setValue(epoch.value + 1)
+      notice.setValue("图片缓存已清理，正在重新加载")
+    }
+  }
+
   async function editBase() {
     const value = await Dialog.prompt({
       title: "站点域名",
@@ -836,7 +913,7 @@ function RootView() {
   return <NavigationStack>
     <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
       background="systemBackground" navigationContainerBackground="systemBackground"
-      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.2.1" : activeTab.title}
+      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.3.0" : activeTab.title}
       navigationBarTitleDisplayMode="inline"
       toolbar={{
         cancellationAction: <Button title="退出" action={() => dismiss()} />,
@@ -846,7 +923,7 @@ function RootView() {
             <Image systemName="arrow.clockwise" />
           </Button>
           <Button accessibilityLabel="站点域名" buttonStyle="plain"
-            action={() => void editBase()}>
+            action={() => void openSettings()}>
             <Image systemName="gearshape" />
           </Button>
           <Button accessibilityLabel="搜索" buttonStyle="plain" action={() => {
