@@ -343,14 +343,23 @@ function Card({ item, showKind, onOpen }: {
 function Grid({ items, cols, showKind, onOpen }: {
   items: Item[]; cols: number; showKind?: boolean; onOpen: (item: Item) => void
 }) {
-  const columns = Array.from({ length: cols }, () => ({
-    size: { type: "flexible" as const, min: 0, max: "infinity" as const },
-  }))
-  return <LazyVGrid columns={columns} alignment="leading" spacing={10}>
-    {items.map(item =>
-      <Card key={`${item.kind}/${item.id}`} item={item} showKind={showKind} onOpen={onOpen} />)}
+  // 手工分行，不用 LazyVGrid（它在 ScrollView 里列宽约束不可靠，卡片会被撑成整屏宽）。
+  const rows: Item[][] = []
+  for (let i = 0; i < items.length; i += cols) rows.push(items.slice(i, i + cols))
+  return <VStack spacing={10}>
+    {rows.map((row, rowIndex) =>
+      <HStack key={rowIndex} alignment="top" spacing={10}>
+        {row.map(item =>
+          <Card key={`${item.kind}/${item.id}`} item={item} showKind={showKind}
+            onOpen={onOpen} />)}
+        {row.length < cols
+          ? Array.from({ length: cols - row.length }).map((_, i) =>
+            <Rectangle key={`fill-${i}`} fill="clear"
+              frame={{ maxWidth: "infinity", height: 1 }} />)
+          : null}
+      </HStack>)}
     <Rectangle fill="clear" frame={{ height: 64 }} />
-  </LazyVGrid>
+  </VStack>
 }
 
 function StateView({ loading, error, empty, onRetry }: {
@@ -974,7 +983,7 @@ function RootView() {
   return <NavigationStack>
     <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
       background="systemBackground" navigationContainerBackground="systemBackground"
-      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.4.4" : activeTab.title}
+      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.4.5" : activeTab.title}
       navigationBarTitleDisplayMode="inline"
       toolbar={{
         cancellationAction: <Button title="退出" action={() => dismiss()} />,
