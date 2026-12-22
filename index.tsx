@@ -52,7 +52,7 @@ import {
   parseCards, parseComicImages, parseDetail, parseHome, parseNovelText,
   parseTotalPages,
 } from "./core"
-import { decodeSiteImageAsync } from "./aes"
+import { decodeSiteImage } from "./aes"
 
 const ACCENT = "#e93d82"
 const BASE_KEY = "18mh.base.v1"
@@ -258,6 +258,7 @@ async function loadImage(url: string, needSize = false): Promise<LoadedImage | n
     if (imageActive >= 6) await new Promise<void>(resolve => imageWaiters.push(resolve))
     imageActive++
     try {
+      const work = async (): Promise<LoadedImage | null> => {
       const response = await fetch(url, {
         headers: { ...REQUEST_HEADERS, "Referer": `${BASE}/` },
       })
@@ -267,8 +268,7 @@ async function loadImage(url: string, needSize = false): Promise<LoadedImage | n
       }).data()
       const bytes = data.toUint8Array()
       if (!bytes) return null
-      // 解密是纯计算，放后台线程，不占主线程；并发封顶 3，避免抢满 CPU。
-      const plain = await decryptImage(url, bytes)
+      const plain = decodeSiteImage(url, bytes)
       const base = cacheBase(url)
       if (!base || !runtime.FileManager) return null
       const path = `${base}.${sniffExt(plain)}`
@@ -279,6 +279,10 @@ async function loadImage(url: string, needSize = false): Promise<LoadedImage | n
       if (image) { loaded.width = image.width; loaded.height = image.height }
       imageCache.set(url, loaded)
       return loaded
+      }
+      return runtime.Thread
+        ? await runtime.Thread.runInBackground(work)
+        : await work()
     } catch {
       return null
     } finally {
@@ -1036,7 +1040,7 @@ function RootView() {
   return <NavigationStack>
     <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
       background="systemBackground" navigationContainerBackground="systemBackground"
-      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.9.1" : activeTab.title}
+      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.9.2" : activeTab.title}
       navigationBarTitleDisplayMode="inline"
       toolbar={{
         cancellationAction: <Button title="退出" action={() => dismiss()} />,
