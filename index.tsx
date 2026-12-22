@@ -1571,7 +1571,7 @@ function RootView() {
   const pageFor = (tab: (typeof TABS)[number]) => <NavigationStack>
     <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
       background="systemBackground" navigationContainerBackground="systemBackground"
-      navigationTitle={tab.key === "home" ? "禁漫天堂 1.22.0" : tab.title}
+      navigationTitle={tab.key === "home" ? "禁漫天堂 1.22.1" : tab.title}
       navigationBarTitleDisplayMode="inline"
       toolbar={toolbarFor(tab)}>
       <DecryptorHost />
@@ -1588,8 +1588,25 @@ function RootView() {
     .map(key => TABS.find(tab => tab.key === key)!)
   const moreActive = moreTabs.find(tab => tab.key === moreKind.value)
 
+  async function openMoreMenu() {
+    const choice = await Dialog.actionSheet({
+      title: "更多",
+      actions: moreTabs.map(tab => ({ label: tab.title })),
+    })
+    if (choice == null || choice < 0 || choice >= moreTabs.length) return
+    selection.setValue(moreTabs[choice].key)
+    moreKind.setValue(moreTabs[choice].key)
+    tabIndex.setValue(3)
+  }
+
   return <TabView tabIndex={tabIndex.value}
-    onTabIndexChanged={(index: number) => tabIndex.setValue(index)}>
+    onTabIndexChanged={(index: number) => {
+      if (index === 3) {
+        void openMoreMenu()
+        return
+      }
+      tabIndex.setValue(index)
+    }}>
     {mainTabs.map((tab, index) => {
       const page = pageFor(tab)
       return <VStack key={tab.key} tag={index}
