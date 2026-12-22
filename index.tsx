@@ -1,7 +1,7 @@
 import {
   Button, GeometryReader, HStack, Image, LazyVGrid, LazyVStack, Navigation,
   NavigationStack, ProgressView, Rectangle, Script, ScrollView,
-  Spacer, Text, TextField, VideoPlayer, VStack, WebView, ZStack,
+  AVPlayerView, Spacer, Text, TextField, VStack, WebView, ZStack,
   useEffect, useMemo, useObservable, useRef, useState,
 } from "scripting"
 
@@ -805,6 +805,7 @@ function HomePage({ active, epoch }: { active: boolean; epoch: number }) {
 
 function VideoBlock({ item, detail }: { item: Item; detail: Detail }) {
   const player = useMemo(() => (runtime.AVPlayer ? new runtime.AVPlayer() : null), [])
+  const pipStatus = useObservable("idle")
   const stream = useObservable(detail.stream)
   const resolving = useObservable(!!detail.playScript && !detail.stream)
   const diag = useObservable(detail.playScript ? "" : "详情页没解析到播放脚本")
@@ -840,7 +841,9 @@ function VideoBlock({ item, detail }: { item: Item; detail: Detail }) {
   if (stream.value && player) {
     return <ZStack frame={{ maxWidth: "infinity", height: 220 }} background="black"
       clipShape={{ type: "rect", cornerRadius: 10 }}>
-      <VideoPlayer player={player} frame={{ height: 220 }} />
+      <AVPlayerView player={player} pipStatus={pipStatus}
+        renderingMode="controller" showsPlaybackControls
+        frame={{ maxWidth: "infinity", height: 220 }} />
     </ZStack>
   }
   return <Button buttonStyle="plain" action={() => {
@@ -1439,7 +1442,7 @@ function RootView() {
   return <NavigationStack>
     <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
       background="systemBackground" navigationContainerBackground="systemBackground"
-      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.19.4" : activeTab.title}
+      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.19.5" : activeTab.title}
       navigationBarTitleDisplayMode="inline"
       toolbar={{
         cancellationAction: <Button title="退出" action={() => dismiss()} />,
