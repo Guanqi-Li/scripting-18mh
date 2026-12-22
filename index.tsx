@@ -901,7 +901,7 @@ function VideoBlock({ item, detail }: { item: Item; detail: Detail }) {
     clipShape={{ type: "rect", cornerRadius: 10 }}>
     {player
       ? <AVPlayerView player={player} pipStatus={pipStatus}
-          renderingMode="layer"
+          renderingMode="controller" showsPlaybackControls
           frame={{ maxWidth: "infinity", maxHeight: "infinity" }} />
       : <VStack spacing={8}>
           {resolving.value ? <ProgressView progressViewStyle="circular" tint="white" /> : null}
@@ -912,25 +912,6 @@ function VideoBlock({ item, detail }: { item: Item; detail: Detail }) {
             ? <Text font="caption" foregroundStyle="rgba(255,255,255,0.75)">{diag.value}</Text>
             : null}
         </VStack>}
-    {player ? <VStack frame={{ maxWidth: "infinity", maxHeight: "infinity", alignment: "bottom" }}>
-      <HStack spacing={12} padding={{ horizontal: 12, vertical: 8 }}
-        background="rgba(0,0,0,0.45)">
-        <Button buttonStyle="plain" action={togglePlay}>
-          <Image systemName={playing ? "pause.fill" : "play.fill"}
-            foregroundStyle="white" font="title3" />
-        </Button>
-        <Spacer />
-        <Button buttonStyle="plain" action={() => {
-          void Navigation.present({
-            element: <FullscreenPlayer player={player} pipStatus={pipStatus} />,
-            modalPresentationStyle: "fullScreen",
-          })
-        }}>
-          <Image systemName="arrow.up.left.and.arrow.down.right"
-            foregroundStyle="white" font="title3" />
-        </Button>
-      </HStack>
-    </VStack> : null}
   </ZStack>
 }
 
@@ -1585,7 +1566,7 @@ function RootView() {
   return <NavigationStack>
     <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
       background="systemBackground" navigationContainerBackground="systemBackground"
-      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.20.8" : activeTab.title}
+      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.20.9" : activeTab.title}
       navigationBarTitleDisplayMode="inline"
       toolbar={{
         cancellationAction: <Button title="退出" action={() => dismiss()} />,
