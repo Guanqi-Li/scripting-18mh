@@ -1498,6 +1498,7 @@ function RootView() {
   const selection = useObservable<TabKey>("home")
   const tabIndex = useObservable(0)
   const moreKind = useObservable<TabKey | null>(null)
+  const dragIndex = useObservable<number | null>(null)
   const pressedTab = useObservable<TabKey | null>(null)
   const epoch = useObservable(0)
   const resetSignal = useObservable(0)
@@ -1578,10 +1579,10 @@ function RootView() {
   const pageFor = (tab: (typeof TABS)[number]) => <NavigationStack>
     <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
       background="systemBackground" navigationContainerBackground="systemBackground"
-      navigationTitle={tab.key === "home" ? "禁漫天堂 1.22.2" : tab.title}
+      navigationTitle={tab.key === "home" ? "禁漫天堂 1.23.0" : tab.title}
       navigationBarTitleDisplayMode="inline"
       toolbar={toolbarFor(tab)}>
-      <DecryptorHost /><DecryptorHost /><DecryptorHost />
+      <DecryptorHost /><DecryptorHost />
       {notice.value ? <Text font="caption" foregroundStyle="secondaryLabel"
         padding={{ horizontal: 12, vertical: 6 }}>{notice.value}</Text> : null}
       {tab.key === "home"
@@ -1603,70 +1604,66 @@ function RootView() {
     if (choice == null || choice < 0 || choice >= moreTabs.length) return
     selection.setValue(moreTabs[choice].key)
     moreKind.setValue(moreTabs[choice].key)
-    tabIndex.setValue(3)
   }
+  const barItems = [...mainTabs, { key: "more" as TabKey, title: "更多", icon: "ellipsis.circle.fill", path: "", cols: 3 }]
+  const barWidth = screenWidth() - 20
+  const cellWidth = barWidth / barItems.length
+  const activeIndex = moreKind.value && selection.value === moreKind.value
+    ? 3
+    : Math.max(0, mainTabs.findIndex(tab => tab.key === selection.value))
+  const shownIndex = dragIndex.value ?? activeIndex
+  function pickBar(index: number) {
+    if (index === 3) { void openMoreMenu(); return }
+    moreKind.setValue(null)
+    selection.setValue(mainTabs[index].key)
+  }
+  const activePageTab = moreKind.value && selection.value === moreKind.value
+    ? moreTabs.find(tab => tab.key === moreKind.value)!
+    : mainTabs[activeIndex]
 
-  return <TabView tabIndex={tabIndex.value}
-    onTabIndexChanged={(index: number) => {
-      if (index === 3) {
-        void openMoreMenu()
-        return
-      }
-      tabIndex.setValue(index)
-    }}>
-    {mainTabs.map((tab, index) => {
-      const page = pageFor(tab)
-      return <VStack key={tab.key} tag={index}
-        tabItem={<Label title={tab.title} systemImage={tab.icon} />}>
-        {page}
-      </VStack>
-    })}
-    <VStack tag={3} tabItem={<Label title="更多" systemImage="ellipsis.circle.fill" />}>
-      {moreActive
-        ? <NavigationStack>
-            <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
-              background="systemBackground" navigationContainerBackground="systemBackground"
-              navigationTitle={moreActive.title}
-              navigationBarTitleDisplayMode="inline"
-              toolbar={{
-                cancellationAction: <Button title="‹ 更多" action={() => moreKind.setValue(null)} />,
-                primaryAction: toolbarFor(moreActive).primaryAction,
-              }}>
-              <DecryptorHost /><DecryptorHost /><DecryptorHost />
-              <ListPage key={moreActive.key} tab={moreActive} active
-                epoch={epoch.value} resetSignal={resetSignal.value} />
+  return <ZStack alignment="bottom"
+    frame={{ width: screenWidth(), maxHeight: "infinity" }}>
+    {pageFor(activePageTab)}
+    <ZStack alignment="leading"
+      frame={{ width: barWidth, height: 56 }}
+      padding={{ bottom: 6 }}
+      background="rgba(255,255,255,0.82)" clipShape="capsule"
+      shadow={{ color: "rgba(0,0,0,0.14)", radius: 14, x: 0, y: 5 }}
+      onTapGesture={() => {}}
+      onDragGesture={{
+        minDistance: 0,
+        onChanged: (details: { location: { x: number } }) => {
+          const index = Math.min(3, Math.max(0, Math.floor(details.location.x / cellWidth)))
+          dragIndex.setValue(index)
+        },
+        onEnded: (details: { location: { x: number } }) => {
+          const index = Math.min(3, Math.max(0, Math.floor(details.location.x / cellWidth)))
+          dragIndex.setValue(null)
+          pickBar(index)
+        },
+      }}>
+      <Rectangle fill={ACCENT} opacity={0.16}
+        frame={{ width: cellWidth - 8, height: 46 }}
+        clipShape="capsule"
+        offset={{ x: shownIndex * cellWidth + 4, y: 0 }}
+        animation={{ animation: easeOut(0.18), value: shownIndex }} />
+      <HStack spacing={0} frame={{ width: barWidth, height: 56 }}>
+        {barItems.map((tab, index) =>
+          <Button key={tab.key} buttonStyle="plain"
+            frame={{ width: cellWidth, height: 56 }}
+            action={() => pickBar(index)}>
+            <VStack spacing={2} frame={{ width: cellWidth, height: 56 }}>
+              <Image systemName={tab.icon} font="body"
+                foregroundStyle={shownIndex === index ? ACCENT : "secondaryLabel"} />
+              <Text font={11}
+                foregroundStyle={shownIndex === index ? ACCENT : "secondaryLabel"}>
+                {tab.title}
+              </Text>
             </VStack>
-          </NavigationStack>
-        : <NavigationStack>
-            <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
-              background="systemBackground" navigationContainerBackground="systemBackground"
-              navigationTitle="更多" navigationBarTitleDisplayMode="inline"
-              toolbar={{ cancellationAction: <Button title="退出" action={() => dismiss()} /> }}>
-              <VStack alignment="leading" spacing={0} padding={14}>
-                {moreTabs.map(tab =>
-                  <Button key={tab.key} buttonStyle="plain"
-                    frame={{ maxWidth: "infinity" }}
-                    action={() => {
-                      selection.setValue(tab.key)
-                      moreKind.setValue(tab.key)
-                    }}>
-                    <HStack spacing={12} padding={{ horizontal: 14, vertical: 16 }}
-                      frame={{ maxWidth: "infinity" }}
-                      background="secondarySystemBackground"
-                      clipShape={{ type: "rect", cornerRadius: 12 }}>
-                      <Image systemName={tab.icon} foregroundStyle={ACCENT} />
-                      <Text font="body">{tab.title}</Text>
-                      <Spacer />
-                      <Image systemName="chevron.right" font="caption"
-                        foregroundStyle="secondaryLabel" />
-                    </HStack>
-                  </Button>)}
-              </VStack>
-              <Spacer />
-            </VStack>
-          </NavigationStack>}
-    </VStack>
-  </TabView>
+          </Button>)}
+      </HStack>
+    </ZStack>
+  </ZStack>
 }
 
 async function main() {
