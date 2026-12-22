@@ -1,7 +1,7 @@
 import {
   Button, GeometryReader, HStack, Image, LazyVGrid, LazyVStack, Navigation,
   NavigationStack, ProgressView, Rectangle, Script, ScrollView,
-  Spacer, Text, TextField, VideoPlayer, VStack, ZStack,
+  Spacer, Text, TextField, VideoPlayer, VStack, WebView, ZStack,
   useEffect, useMemo, useObservable, useRef, useState,
 } from "scripting"
 
@@ -53,6 +53,7 @@ import {
   parseTotalPages,
 } from "./core"
 import { decodeSiteImageAsync } from "./aes"
+import { readerHtml } from "./reader"
 
 const ACCENT = "#e93d82"
 const BASE_KEY = "18mh.base.v1"
@@ -776,7 +777,7 @@ function readProgress(item: Item): number {
   } catch { return 0 }
 }
 
-function ReaderView({ item, chapters, chapter, onChapter }: {
+function NovelReaderView({ item, chapters, chapter, onChapter }: {
   item: Item
   chapters: Chapter[]
   chapter: Chapter
@@ -852,6 +853,74 @@ function ReaderView({ item, chapters, chapter, onChapter }: {
       </VStack> : null}
     </VStack>
   </ScrollView>
+}
+
+
+function ReaderView(props: {
+  item: Item
+  chapters: Chapter[]
+  chapter: Chapter
+  onChapter: (chapter: Chapter) => void
+}) {
+  if (props.item.kind === "novel") return <NovelReaderView {...props} />
+  return <WebReaderView {...props} />
+}
+
+function WebReaderView({ item, chapters, chapter }: {
+  item: Item
+  chapters: Chapter[]
+  chapter: Chapter
+  onChapter: (chapter: Chapter) => void
+}) {
+  const dismiss = Navigation.useDismiss()
+  const controller = useMemo(() => new (globalThis as {
+    WebViewController: new () => {
+      addScriptMessageHandler(name: string, handler: (params: unknown) => unknown): Promise<void>
+      loadHTML(html: string, baseURL?: string): Promise<boolean>
+      evaluateJavaScript(js: string): Promise<unknown>
+      dispose(): void
+    }
+  }).WebViewController(), [])
+  useEffect(() => {
+    let alive = true
+    void (async () => {
+      await controller.addScriptMessageHandler("reader", async (raw: unknown) => {
+        const msg = raw as { id?: string; op?: string; n?: number }
+        let result: unknown = { ok: true }
+        try {
+          if (msg.op === "chapter") {
+            const target = chapters.find(entry => entry.n === msg.n)
+            if (!target) throw new Error("章节不存在")
+            const html = await fetchHtml(target.path)
+            result = { urls: parseComicImages(html, BASE) }
+          } else if (msg.op === "progress") {
+            const target = chapters.find(entry => entry.n === msg.n)
+            if (target) saveProgress(item, target)
+          } else if (msg.op === "close") {
+            dismiss()
+          }
+        } catch (caught) {
+          result = { error: errorText(caught) }
+        }
+        if (alive && msg.id) {
+          try {
+            await controller.evaluateJavaScript(
+              `window.__reply(${JSON.stringify(msg.id)}, ${JSON.stringify(result)}); return true`)
+          } catch { /* page gone */ }
+        }
+        return true
+      })
+      const current = Math.max(0, chapters.findIndex(entry => entry.n === chapter.n))
+      await controller.loadHTML(readerHtml({
+        title: item.title,
+        chapters: chapters.map(entry => ({ n: entry.n, label: entry.label })),
+        current,
+      }), BASE)
+    })()
+    return () => { alive = false; try { controller.dispose() } catch { /* ignore */ } }
+  }, [])
+  return <WebView controller={controller} background="#ffffff"
+    frame={{ maxWidth: "infinity", maxHeight: "infinity" }} />
 }
 
 function CatalogView({ chapters, current, onPick }: {
@@ -1267,7 +1336,7 @@ function RootView() {
   return <NavigationStack>
     <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
       background="systemBackground" navigationContainerBackground="systemBackground"
-      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.16.1" : activeTab.title}
+      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.17.0" : activeTab.title}
       navigationBarTitleDisplayMode="inline"
       toolbar={{
         cancellationAction: <Button title="退出" action={() => dismiss()} />,
