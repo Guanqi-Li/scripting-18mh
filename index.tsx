@@ -1,7 +1,7 @@
 import {
   AVPlayer, Button, HStack, Image, Navigation,
   NavigationStack, ProgressView, Rectangle, Script, ScrollView,
-  Spacer, Text, TextField, VideoPlayer, VStack, ZStack,
+  Spacer, Text, TextField, VideoPlayer, VStack,
   useEffect, useMemo, useObservable, useRef, useState,
 } from "scripting"
 import {
@@ -64,18 +64,18 @@ function coverHeight(kind: Kind): number {
 
 function Cover({ item, height }: { item: Item; height: number }) {
   if (!item.cover) {
-    return <ZStack frame={{ maxWidth: "infinity", height }}
+    return <VStack frame={{ maxWidth: "infinity", height }}
       background="secondarySystemBackground" clipShape={{ type: "rect", cornerRadius: 8 }}>
       <Image systemName="photo" foregroundStyle="secondaryLabel" font="title3" />
-    </ZStack>
+    </VStack>
   }
   return <Image imageUrl={item.cover} resizable scaleToFill
     frame={{ maxWidth: "infinity", height }}
     clipShape={{ type: "rect", cornerRadius: 8 }}
     placeholder={
-      <ZStack frame={{ maxWidth: "infinity", height }} background="secondarySystemBackground">
+      <VStack frame={{ maxWidth: "infinity", height }} background="secondarySystemBackground">
         <ProgressView />
-      </ZStack>
+      </VStack>
     } />
 }
 
@@ -96,13 +96,11 @@ function Card({ item, showKind, onOpen }: {
     <VStack alignment="leading" spacing={5} padding={6}
       frame={{ maxWidth: "infinity", alignment: "leading" }}
       background={pressed.value ? "rgba(120,120,128,0.25)" : "systemBackground"}
-      clipShape={{ type: "rect", cornerRadius: 10 }}
-      scaleEffect={pressed.value ? 0.96 : 1}
-      opacity={pressed.value ? 0.75 : 1}>
+      clipShape={{ type: "rect", cornerRadius: 10 }}>
       <Cover item={item} height={coverHeight(item.kind)} />
-      <Text fontSize={13} lineLimit={2} foregroundStyle="primary"
+      <Text font="footnote" lineLimit={2} foregroundStyle="primary"
         frame={{ maxWidth: "infinity", alignment: "leading" }}>{item.title}</Text>
-      {meta ? <Text fontSize={11} lineLimit={1} foregroundStyle="secondaryLabel"
+      {meta ? <Text font="caption" lineLimit={1} foregroundStyle="secondaryLabel"
         frame={{ maxWidth: "infinity", alignment: "leading" }}>{meta}</Text> : null}
     </VStack>
   </Button>
@@ -162,7 +160,7 @@ function LoadMore({ loading, hasMore, onLoad }: {
 }) {
   const pressed = useObservable(false)
   if (!hasMore) {
-    return <Text fontSize={12} foregroundStyle="secondaryLabel"
+    return <Text font="caption" foregroundStyle="secondaryLabel"
       frame={{ maxWidth: "infinity", alignment: "center" }} padding={{ vertical: 14 }}>
       已经到底了
     </Text>
@@ -174,8 +172,7 @@ function LoadMore({ loading, hasMore, onLoad }: {
   }}>
     <HStack spacing={8} frame={{ maxWidth: "infinity", height: 44 }}
       background={pressed.value ? "rgba(120,120,128,0.25)" : "secondarySystemBackground"}
-      clipShape={{ type: "rect", cornerRadius: 10 }}
-      scaleEffect={pressed.value ? 0.98 : 1}>
+      clipShape={{ type: "rect", cornerRadius: 10 }}>
       <Spacer />
       {loading ? <ProgressView /> : null}
       <Text foregroundStyle={ACCENT}>{loading ? "正在加载…" : "加载更多"}</Text>
@@ -304,7 +301,7 @@ function HomePage({ active, epoch }: { active: boolean; epoch: number }) {
           <HStack spacing={6}>
             <Rectangle fill={ACCENT} frame={{ width: 4, height: 18 }}
               clipShape={{ type: "rect", cornerRadius: 2 }} />
-            <Text fontSize={17} fontWeight="bold">{KIND_LABEL[section.kind]}</Text>
+            <Text font="headline">{KIND_LABEL[section.kind]}</Text>
             <Spacer />
           </HStack>
           <Grid items={section.items}
@@ -330,20 +327,16 @@ function VideoBlock({ item, detail }: { item: Item; detail: Detail }) {
     const safari = (globalThis as { Safari?: { present(url: string): Promise<void> } }).Safari
     if (safari) void safari.present(`${BASE}${item.path}`)
   }}>
-    <ZStack frame={{ maxWidth: "infinity", height: 220 }} background="black"
+    <VStack frame={{ maxWidth: "infinity", height: 220 }} background="black"
       clipShape={{ type: "rect", cornerRadius: 10 }}>
-      {detail.cover
-        ? <Image imageUrl={detail.cover} resizable scaleToFill
-            frame={{ maxWidth: "infinity", height: 220 }} opacity={0.55} />
-        : null}
       <VStack spacing={8}>
         <Image systemName="play.circle.fill" font="largeTitle" foregroundStyle="white" />
         <Text foregroundStyle="white">在原站播放</Text>
-        <Text fontSize={11} foregroundStyle="rgba(255,255,255,0.75)">
+        <Text font="caption" foregroundStyle="rgba(255,255,255,0.75)">
           没探到直连流地址，点开用站内播放器看
         </Text>
       </VStack>
-    </ZStack>
+    </VStack>
   </Button>
 }
 
@@ -395,13 +388,13 @@ function ReaderView({ item, chapters, chapter, onChapter }: {
         <Image key={url} imageUrl={url} resizable scaleToFit
           frame={{ maxWidth: "infinity" }}
           placeholder={
-            <ZStack frame={{ maxWidth: "infinity", height: 240 }}
+            <VStack frame={{ maxWidth: "infinity", height: 240 }}
               background="secondarySystemBackground">
               <ProgressView />
-            </ZStack>
+            </VStack>
           } />)}
       {text.value
-        ? <Text fontSize={17} frame={{ maxWidth: "infinity", alignment: "leading" }}>
+        ? <Text font="headline" frame={{ maxWidth: "infinity", alignment: "leading" }}>
             {text.value}
           </Text>
         : null}
@@ -492,17 +485,17 @@ function DetailView({ initial }: { initial: Item }) {
                         <Cover item={{ ...current, cover: data.cover }} height={158} />
                       </VStack>
                       <VStack alignment="leading" spacing={6}>
-                        <Text fontSize={18} fontWeight="bold">{data.title}</Text>
+                        <Text font="headline">{data.title}</Text>
                         {data.status
-                          ? <Text fontSize={12} foregroundStyle={ACCENT}>{data.status}</Text>
+                          ? <Text font="caption" foregroundStyle={ACCENT}>{data.status}</Text>
                           : null}
                         {data.updated
-                          ? <Text fontSize={12} foregroundStyle="secondaryLabel">
+                          ? <Text font="caption" foregroundStyle="secondaryLabel">
                               {`更新 ${data.updated}`}
                             </Text>
                           : null}
                         {chapters.length
-                          ? <Text fontSize={12} foregroundStyle="secondaryLabel">
+                          ? <Text font="caption" foregroundStyle="secondaryLabel">
                               {`共 ${chapters.length} ${current.kind === "novel" ? "章" : "话"}`}
                             </Text>
                           : null}
@@ -511,26 +504,26 @@ function DetailView({ initial }: { initial: Item }) {
                     </HStack>
                   : <VStack alignment="leading" spacing={10}>
                       <VideoBlock item={current} detail={data} />
-                      <Text fontSize={18} fontWeight="bold">{data.title}</Text>
+                      <Text font="headline">{data.title}</Text>
                       {data.updated
-                        ? <Text fontSize={12} foregroundStyle="secondaryLabel">
+                        ? <Text font="caption" foregroundStyle="secondaryLabel">
                             {`更新 ${data.updated}`}
                           </Text>
                         : null}
                     </VStack>}
 
-                {data.tags.length ? <Text fontSize={12} foregroundStyle="secondaryLabel">
+                {data.tags.length ? <Text font="caption" foregroundStyle="secondaryLabel">
                   {data.tags.join(" · ")}
                 </Text> : null}
 
                 {data.intro ? <VStack alignment="leading" spacing={6}>
-                  <Text fontSize={15} fontWeight="bold">作品简介</Text>
-                  <Text fontSize={14} foregroundStyle="secondaryLabel">{data.intro}</Text>
+                  <Text font="subheadline">作品简介</Text>
+                  <Text font="subheadline" foregroundStyle="secondaryLabel">{data.intro}</Text>
                 </VStack> : null}
 
                 {chapters.length ? <VStack alignment="leading" spacing={10}>
                   <HStack>
-                    <Text fontSize={15} fontWeight="bold">
+                    <Text font="subheadline">
                       {`章节目录（共 ${chapters.length} ${current.kind === "novel" ? "章" : "话"}）`}
                     </Text>
                     <Spacer />
@@ -545,7 +538,7 @@ function DetailView({ initial }: { initial: Item }) {
                         <Button key={index} buttonStyle="plain" action={() => {
                           range.setValue(index)
                         }}>
-                          <Text fontSize={12} padding={{ horizontal: 10, vertical: 6 }}
+                          <Text font="caption" padding={{ horizontal: 10, vertical: 6 }}
                             foregroundStyle={range.value === index ? "white" : "primary"}
                             background={range.value === index ? ACCENT : "secondarySystemBackground"}
                             clipShape={{ type: "rect", cornerRadius: 12 }}>
@@ -566,12 +559,11 @@ function DetailView({ initial }: { initial: Item }) {
                           chapter.setValue(entry)
                         }, 120)
                       }}>
-                        <Text fontSize={12} lineLimit={1} padding={{ vertical: 9 }}
+                        <Text font="caption" lineLimit={1} padding={{ vertical: 9 }}
                           frame={{ maxWidth: "infinity", alignment: "center" }}
                           background={pressedChapter.value === entry.path
                             ? "rgba(120,120,128,0.3)" : "secondarySystemBackground"}
-                          clipShape={{ type: "rect", cornerRadius: 8 }}
-                          scaleEffect={pressedChapter.value === entry.path ? 0.95 : 1}>
+                          clipShape={{ type: "rect", cornerRadius: 8 }}>
                           {entry.label}
                         </Text>
                       </Button>)}
@@ -584,7 +576,7 @@ function DetailView({ initial }: { initial: Item }) {
                 </VStack> : null}
 
                 {data.recommend.length ? <VStack alignment="leading" spacing={10}>
-                  <Text fontSize={15} fontWeight="bold">热门推荐</Text>
+                  <Text font="subheadline">热门推荐</Text>
                   <Grid items={data.recommend} cols={3} showKind
                     onOpen={next => {
                       item.setValue(next)
@@ -683,7 +675,7 @@ function SearchView() {
               kind.setValue(chip.key)
               if (searched.value) void search(searched.value, chip.key, 1)
             }}>
-              <Text fontSize={13} padding={{ horizontal: 14, vertical: 7 }}
+              <Text font="footnote" padding={{ horizontal: 14, vertical: 7 }}
                 foregroundStyle={kind.value === chip.key ? "white" : "primary"}
                 background={kind.value === chip.key ? ACCENT : "secondarySystemBackground"}
                 clipShape={{ type: "rect", cornerRadius: 14 }}>
@@ -697,14 +689,14 @@ function SearchView() {
         frame={{ maxWidth: "infinity", maxHeight: "infinity" }}>
         <VStack alignment="leading" spacing={12}>
           {!searched.value && history.value.length ? <VStack alignment="leading" spacing={8}>
-            <Text fontSize={14} fontWeight="bold">历史记录</Text>
+            <Text font="subheadline">历史记录</Text>
             <HStack spacing={8}>
               {history.value.slice(0, 5).map(word =>
                 <Button key={word} buttonStyle="plain" action={() => {
                   setKeyword(word)
                   void search(word, kind.value, 1)
                 }}>
-                  <Text fontSize={12} padding={{ horizontal: 10, vertical: 6 }}
+                  <Text font="caption" padding={{ horizontal: 10, vertical: 6 }}
                     background="secondarySystemBackground"
                     clipShape={{ type: "rect", cornerRadius: 12 }}>{word}</Text>
                 </Button>)}
@@ -757,7 +749,7 @@ function RootView() {
   return <NavigationStack>
     <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
       background="systemBackground" navigationContainerBackground="systemBackground"
-      navigationTitle={activeTab.key === "home" ? "禁漫天堂" : activeTab.title}
+      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.0.2" : activeTab.title}
       navigationBarTitleDisplayMode="inline"
       toolbar={{
         cancellationAction: <Button title="退出" action={() => dismiss()} />,
@@ -780,7 +772,7 @@ function RootView() {
           </Button>
         </HStack>,
       }}>
-      {notice.value ? <Text fontSize={12} foregroundStyle="secondaryLabel"
+      {notice.value ? <Text font="caption" foregroundStyle="secondaryLabel"
         padding={{ horizontal: 12, vertical: 6 }}>{notice.value}</Text> : null}
       {activeTab.key === "home"
         ? <HomePage key="home" active epoch={epoch.value} />
@@ -798,12 +790,10 @@ function RootView() {
               setTimeout(() => pressedTab.setValue(null), 220)
               selection.setValue(tab.key)
             }}>
-            <VStack spacing={3} frame={{ maxWidth: "infinity", height: 46 }}
-              scaleEffect={pressed ? 0.88 : 1}
-              opacity={pressed ? 0.6 : 1}>
-              <Image systemName={tab.icon} fontSize={20}
+            <VStack spacing={3} frame={{ maxWidth: "infinity", height: 46 }}>
+              <Image systemName={tab.icon} font="title3"
                 foregroundStyle={selected ? ACCENT : "secondaryLabel"} />
-              <Text fontSize={11} foregroundStyle={selected ? ACCENT : "secondaryLabel"}>
+              <Text font="caption" foregroundStyle={selected ? ACCENT : "secondaryLabel"}>
                 {tab.title}
               </Text>
             </VStack>
