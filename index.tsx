@@ -1,8 +1,8 @@
 import {
-  Animation, AVPlayer, Button, HStack, Image, LazyVGrid, Navigation,
+  AVPlayer, Button, HStack, Image, Navigation,
   NavigationStack, ProgressView, Rectangle, Script, ScrollView,
-  Spacer, Text, TextField, Transition, VideoPlayer, VStack, ZStack,
-  useEffect, useMemo, useObservable, useRef, useState, withAnimation,
+  Spacer, Text, TextField, VideoPlayer, VStack, ZStack,
+  useEffect, useMemo, useObservable, useRef, useState,
 } from "scripting"
 import {
   Chapter, Detail, Item, Kind, KIND_LABEL,
@@ -55,6 +55,9 @@ const TABS: { key: TabKey; title: string; icon: string; path: string; cols: numb
   { key: "mv", title: "视频", icon: "play.rectangle.fill", path: "/mv/all", cols: 2 },
 ]
 
+const pageCache = new Map<string, { items: Item[]; page: number; total: number }>()
+const homeCache: { sections: { kind: Kind; items: Item[] }[] } = { sections: [] }
+
 function coverHeight(kind: Kind): number {
   return kind === "comic" || kind === "novel" ? 148 : 96
 }
@@ -95,8 +98,7 @@ function Card({ item, showKind, onOpen }: {
       background={pressed.value ? "rgba(120,120,128,0.25)" : "systemBackground"}
       clipShape={{ type: "rect", cornerRadius: 10 }}
       scaleEffect={pressed.value ? 0.96 : 1}
-      opacity={pressed.value ? 0.75 : 1}
-      animation={{ animation: Animation.easeOut(0.15), value: pressed.value }}>
+      opacity={pressed.value ? 0.75 : 1}>
       <Cover item={item} height={coverHeight(item.kind)} />
       <Text fontSize={13} lineLimit={2} foregroundStyle="primary"
         frame={{ maxWidth: "infinity", alignment: "leading" }}>{item.title}</Text>
@@ -109,13 +111,25 @@ function Card({ item, showKind, onOpen }: {
 function Grid({ items, cols, showKind, onOpen }: {
   items: Item[]; cols: number; showKind?: boolean; onOpen: (item: Item) => void
 }) {
-  const columns = Array.from({ length: cols }, () => ({
-    size: { type: "flexible" as const, min: 0, max: "infinity" as const },
-  }))
-  return <LazyVGrid columns={columns} alignment="leading" spacing={10}>
-    {items.map(item =>
-      <Card key={`${item.kind}/${item.id}`} item={item} showKind={showKind} onOpen={onOpen} />)}
-  </LazyVGrid>
+  // 手工分行，不用 LazyVGrid：第一版在真机上白屏，先只用已验证过的组件。
+  const rows: Item[][] = []
+  for (let index = 0; index < items.length; index += cols) {
+    rows.push(items.slice(index, index + cols))
+  }
+  return <VStack spacing={10}>
+    {rows.map((row, rowIndex) =>
+      <HStack key={rowIndex} alignment="top" spacing={10}>
+        {row.map(item =>
+          <VStack key={`${item.kind}/${item.id}`} spacing={0}
+            frame={{ maxWidth: "infinity" }}>
+            <Card item={item} showKind={showKind} onOpen={onOpen} />
+          </VStack>)}
+        {row.length < cols
+          ? Array.from({ length: cols - row.length }, (_, filler) =>
+              <Spacer key={`filler-${filler}`} />)
+          : null}
+      </HStack>)}
+  </VStack>
 }
 
 function StateView({ loading, error, empty, onRetry }: {
@@ -161,8 +175,7 @@ function LoadMore({ loading, hasMore, onLoad }: {
     <HStack spacing={8} frame={{ maxWidth: "infinity", height: 44 }}
       background={pressed.value ? "rgba(120,120,128,0.25)" : "secondarySystemBackground"}
       clipShape={{ type: "rect", cornerRadius: 10 }}
-      scaleEffect={pressed.value ? 0.98 : 1}
-      animation={{ animation: Animation.easeOut(0.15), value: pressed.value }}>
+      scaleEffect={pressed.value ? 0.98 : 1}>
       <Spacer />
       {loading ? <ProgressView /> : null}
       <Text foregroundStyle={ACCENT}>{loading ? "正在加载…" : "加载更多"}</Text>
@@ -181,12 +194,13 @@ async function openDetail(item: Item) {
 function ListPage({ tab, active, epoch }: {
   tab: (typeof TABS)[number]; active: boolean; epoch: number
 }) {
-  const items = useObservable<Item[]>([])
+  const cached = pageCache.get(tab.key)
+  const items = useObservable<Item[]>(cached?.items ?? [])
   const loading = useObservable(false)
   const error = useObservable("")
-  const page = useObservable(0)
-  const total = useObservable(1)
-  const started = useRef(false)
+  const page = useObservable(cached?.page ?? 0)
+  const total = useObservable(cached?.total ?? 1)
+  const started = useRef(!!cached)
   const lastEpoch = useRef(epoch)
 
   async function load(nextPage: number, append: boolean) {
@@ -206,6 +220,7 @@ function ListPage({ tab, active, epoch }: {
       } else {
         items.setValue(cards)
       }
+      pageCache.set(tab.key, { items: items.value, page: page.value, total: total.value })
       if (!cards.length && !append) error.setValue("没有解析到内容，站点可能改版了")
     } catch (caught) {
       error.setValue(errorText(caught))
@@ -243,10 +258,10 @@ function ListPage({ tab, active, epoch }: {
 }
 
 function HomePage({ active, epoch }: { active: boolean; epoch: number }) {
-  const sections = useObservable<{ kind: Kind; items: Item[] }[]>([])
+  const sections = useObservable<{ kind: Kind; items: Item[] }[]>(homeCache.sections)
   const loading = useObservable(false)
   const error = useObservable("")
-  const started = useRef(false)
+  const started = useRef(homeCache.sections.length > 0)
   const lastEpoch = useRef(epoch)
 
   async function load() {
@@ -256,6 +271,7 @@ function HomePage({ active, epoch }: { active: boolean; epoch: number }) {
     try {
       const html = await fetchHtml("/")
       sections.setValue(parseHome(html, BASE))
+      homeCache.sections = sections.value
       if (!sections.value.length) error.setValue("没有解析到内容，站点可能改版了")
     } catch (caught) {
       error.setValue(errorText(caught))
@@ -438,9 +454,10 @@ function DetailView({ initial }: { initial: Item }) {
   const chapters = data?.chapters ?? []
   const ranges = Math.ceil(chapters.length / 100)
   const visibleChapters = chapters.slice(range.value * 100, range.value * 100 + 100)
-  const chapterColumns = Array.from({ length: 4 }, () => ({
-    size: { type: "flexible" as const, min: 0, max: "infinity" as const },
-  }))
+  const chapterRows: Chapter[][] = []
+  for (let index = 0; index < visibleChapters.length; index += 4) {
+    chapterRows.push(visibleChapters.slice(index, index + 4))
+  }
 
   return <NavigationStack>
     <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
@@ -452,7 +469,7 @@ function DetailView({ initial }: { initial: Item }) {
           title={isReader ? "返回目录" : "关闭"}
           action={() => {
             if (isReader) {
-              void withAnimation(Animation.easeOut(0.25), () => chapter.setValue(null))
+              chapter.setValue(null)
             } else {
               dismiss()
             }
@@ -462,7 +479,7 @@ function DetailView({ initial }: { initial: Item }) {
         ? <ReaderView key={chapter.value!.path} item={current} chapters={chapters}
             chapter={chapter.value!}
             onChapter={next => {
-              void withAnimation(Animation.easeOut(0.25), () => chapter.setValue(next))
+              chapter.setValue(next)
             }} />
         : <ScrollView frame={{ maxWidth: "infinity", maxHeight: "infinity" }}>
             <VStack alignment="leading" spacing={14} padding={14}>
@@ -519,16 +536,14 @@ function DetailView({ initial }: { initial: Item }) {
                     <Spacer />
                     <Button title="开始阅读" buttonStyle="borderedProminent"
                       action={() => {
-                        void withAnimation(Animation.easeOut(0.25),
-                          () => chapter.setValue(chapters[0]))
+                        chapter.setValue(chapters[0])
                       }} />
                   </HStack>
-                  {ranges > 1 ? <ScrollView axes="horizontal" scrollIndicator="hidden">
+                  {ranges > 1 ? <ScrollView axes="horizontal">
                     <HStack spacing={8}>
                       {Array.from({ length: ranges }, (_, index) =>
                         <Button key={index} buttonStyle="plain" action={() => {
-                          void withAnimation(Animation.easeOut(0.2),
-                            () => range.setValue(index))
+                          range.setValue(index)
                         }}>
                           <Text fontSize={12} padding={{ horizontal: 10, vertical: 6 }}
                             foregroundStyle={range.value === index ? "white" : "primary"}
@@ -539,14 +554,16 @@ function DetailView({ initial }: { initial: Item }) {
                         </Button>)}
                     </HStack>
                   </ScrollView> : null}
-                  <LazyVGrid columns={chapterColumns} alignment="leading" spacing={8}>
-                    {visibleChapters.map(entry =>
-                      <Button key={entry.n} buttonStyle="plain" action={() => {
+                  <VStack spacing={8}>
+                    {chapterRows.map((row, rowIndex) =>
+                      <HStack key={rowIndex} spacing={8}>
+                        {row.map(entry =>
+                      <Button key={entry.n} buttonStyle="plain"
+                        frame={{ maxWidth: "infinity" }} action={() => {
                         pressedChapter.setValue(entry.path)
                         setTimeout(() => {
                           pressedChapter.setValue(null)
-                          void withAnimation(Animation.easeOut(0.25),
-                            () => chapter.setValue(entry))
+                          chapter.setValue(entry)
                         }, 120)
                       }}>
                         <Text fontSize={12} lineLimit={1} padding={{ vertical: 9 }}
@@ -554,15 +571,16 @@ function DetailView({ initial }: { initial: Item }) {
                           background={pressedChapter.value === entry.path
                             ? "rgba(120,120,128,0.3)" : "secondarySystemBackground"}
                           clipShape={{ type: "rect", cornerRadius: 8 }}
-                          scaleEffect={pressedChapter.value === entry.path ? 0.95 : 1}
-                          animation={{
-                            animation: Animation.easeOut(0.15),
-                            value: pressedChapter.value,
-                          }}>
+                          scaleEffect={pressedChapter.value === entry.path ? 0.95 : 1}>
                           {entry.label}
                         </Text>
                       </Button>)}
-                  </LazyVGrid>
+                        {row.length < 4
+                          ? Array.from({ length: 4 - row.length }, (_, filler) =>
+                              <Spacer key={`filler-${filler}`} />)
+                          : null}
+                      </HStack>)}
+                  </VStack>
                 </VStack> : null}
 
                 {data.recommend.length ? <VStack alignment="leading" spacing={10}>
@@ -658,18 +676,17 @@ function SearchView() {
         </Button> : null}
       </HStack>
 
-      <ScrollView axes="horizontal" scrollIndicator="hidden" frame={{ height: 34 }}>
+      <ScrollView axes="horizontal" frame={{ height: 34 }}>
         <HStack spacing={8}>
           {chips.map(chip =>
             <Button key={chip.key} buttonStyle="plain" action={() => {
-              void withAnimation(Animation.easeOut(0.2), () => kind.setValue(chip.key))
+              kind.setValue(chip.key)
               if (searched.value) void search(searched.value, chip.key, 1)
             }}>
               <Text fontSize={13} padding={{ horizontal: 14, vertical: 7 }}
                 foregroundStyle={kind.value === chip.key ? "white" : "primary"}
                 background={kind.value === chip.key ? ACCENT : "secondarySystemBackground"}
-                clipShape={{ type: "rect", cornerRadius: 14 }}
-                animation={{ animation: Animation.easeOut(0.2), value: kind.value }}>
+                clipShape={{ type: "rect", cornerRadius: 14 }}>
                 {chip.title}
               </Text>
             </Button>)}
@@ -711,16 +728,9 @@ function SearchView() {
 function RootView() {
   const dismiss = Navigation.useDismiss()
   const selection = useObservable<TabKey>("home")
-  const visited = useObservable<TabKey[]>(["home"])
   const pressedTab = useObservable<TabKey | null>(null)
   const epoch = useObservable(0)
-  const toastPresented = useObservable(false)
-  const toastMessage = useObservable("")
-
-  function toast(message: string) {
-    toastMessage.setValue(message)
-    toastPresented.setValue(true)
-  }
+  const notice = useObservable("")
 
   async function editBase() {
     const value = await Dialog.prompt({
@@ -733,13 +743,13 @@ function RootView() {
     if (value == null) return
     const clean = value.trim().replace(/\/$/, "")
     if (!/^https?:\/\/[^\s/]+/.test(clean)) {
-      toast("域名格式不对，没有保存")
+      notice.setValue("域名格式不对，没有保存")
       return
     }
     BASE = clean
     try { Storage.set(BASE_KEY, clean) } catch { /* still applies this run */ }
     epoch.setValue(epoch.value + 1)
-    toast("域名已保存，正在重新加载")
+    notice.setValue("域名已保存，正在重新加载")
   }
 
   const activeTab = TABS.find(tab => tab.key === selection.value) ?? TABS[0]
@@ -749,7 +759,6 @@ function RootView() {
       background="systemBackground" navigationContainerBackground="systemBackground"
       navigationTitle={activeTab.key === "home" ? "禁漫天堂" : activeTab.title}
       navigationBarTitleDisplayMode="inline"
-      toast={{ isPresented: toastPresented, message: toastMessage.value, duration: 3, position: "top" }}
       toolbar={{
         cancellationAction: <Button title="退出" action={() => dismiss()} />,
         primaryAction: <HStack spacing={16}>
@@ -771,19 +780,11 @@ function RootView() {
           </Button>
         </HStack>,
       }}>
-      <ZStack frame={{ maxWidth: "infinity", maxHeight: "infinity" }}>
-        {TABS.filter(tab => visited.value.includes(tab.key)).map(tab =>
-          <VStack key={tab.key} spacing={0}
-            frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
-            opacity={selection.value === tab.key ? 1 : 0}
-            disabled={selection.value !== tab.key}
-            animation={{ animation: Animation.easeOut(0.22), value: selection.value }}
-            transition={Transition.opacity()}>
-            {tab.key === "home"
-              ? <HomePage active={selection.value === tab.key} epoch={epoch.value} />
-              : <ListPage tab={tab} active={selection.value === tab.key} epoch={epoch.value} />}
-          </VStack>)}
-      </ZStack>
+      {notice.value ? <Text fontSize={12} foregroundStyle="secondaryLabel"
+        padding={{ horizontal: 12, vertical: 6 }}>{notice.value}</Text> : null}
+      {activeTab.key === "home"
+        ? <HomePage key="home" active epoch={epoch.value} />
+        : <ListPage key={activeTab.key} tab={activeTab} active epoch={epoch.value} />}
 
       <Rectangle fill="separator" frame={{ height: 0.5 }} />
       <HStack spacing={0} padding={{ top: 6, bottom: 8 }} background="systemBackground">
@@ -795,16 +796,11 @@ function RootView() {
             action={() => {
               pressedTab.setValue(tab.key)
               setTimeout(() => pressedTab.setValue(null), 220)
-              if (!visited.value.includes(tab.key)) {
-                visited.setValue([...visited.value, tab.key])
-              }
-              void withAnimation(Animation.easeOut(0.22),
-                () => selection.setValue(tab.key))
+              selection.setValue(tab.key)
             }}>
             <VStack spacing={3} frame={{ maxWidth: "infinity", height: 46 }}
               scaleEffect={pressed ? 0.88 : 1}
-              opacity={pressed ? 0.6 : 1}
-              animation={{ animation: Animation.easeOut(0.15), value: pressed }}>
+              opacity={pressed ? 0.6 : 1}>
               <Image systemName={tab.icon} fontSize={20}
                 foregroundStyle={selected ? ACCENT : "secondaryLabel"} />
               <Text fontSize={11} foregroundStyle={selected ? ACCENT : "secondaryLabel"}>
