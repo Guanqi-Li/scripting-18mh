@@ -225,7 +225,13 @@ function ImagePlaceholder({ height, failed }: { height: number; failed?: boolean
 /** 懒加载图片：滑到眼前才下，本地有缓存首帧直接显示，显示走 filePath。 */
 function RemoteImage({ url, height }: { url: string; height?: number }) {
   const initial = imageCache.get(url)
-    ?? (() => { const path = cachedFilePath(url); return path ? loadedFromPath(path) : null })()
+    ?? (() => {
+      const path = cachedFilePath(url)
+      if (!path) return null
+      const loaded = loadedFromPath(path)
+      imageCache.set(url, loaded)
+      return loaded
+    })()
   const image = useObservable<LoadedImage | null>(initial)
   const failed = useObservable(false)
   useEffect(() => {
@@ -926,7 +932,7 @@ function RootView() {
   return <NavigationStack>
     <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
       background="systemBackground" navigationContainerBackground="systemBackground"
-      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.4.0" : activeTab.title}
+      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.4.1" : activeTab.title}
       navigationBarTitleDisplayMode="inline"
       toolbar={{
         cancellationAction: <Button title="退出" action={() => dismiss()} />,
@@ -1007,261 +1013,6 @@ function RootView() {
             value: TABS.findIndex(tab => tab.key === selection.value),
           }} /> : null}
       </ZStack>
-    </VStack>
-  </NavigationStack>
-}
-
-function SearchView() {
-  const dismiss = Navigation.useDismiss()
-  const [keyword, setKeyword] = useState("")
-  const kind = useObservable<Kind | "all">("all")
-  const items = useObservable<Item[]>([])
-  const loading = useObservable(false)
-  const error = useObservable("")
-  const page = useObservable(0)
-  const total = useObservable(1)
-  const searched = useObservable("")
-  const history = useObservable<string[]>(() => {
-    try {
-      const saved = Storage.get<string[]>(HISTORY_KEY)
-      return Array.isArray(saved) ? saved.slice(0, 10) : []
-    } catch { return [] }
-  })
-
-  async function search(word: string, targetKind: Kind | "all", nextPage: number) {
-    const clean = word.trim()
-    if (!clean || loading.value) return
-    hideKeyboard()
-    loading.setValue(true)
-    error.setValue("")
-    try {
-      const encoded = encodeURIComponent(clean)
-      const basePath = targetKind === "all" ? `/search/${encoded}` : `/${targetKind}/search/${encoded}`
-      const path = nextPage <= 1 ? basePath : `${basePath}/page/${nextPage}`
-      const html = await fetchHtml(path)
-      const cards = parseCards(html, BASE)
-      total.setValue(parseTotalPages(html))
-      page.setValue(nextPage)
-      searched.setValue(clean)
-      if (nextPage <= 1) {
-        items.setValue(cards)
-        const nextHistory = [clean, ...history.value.filter(entry => entry !== clean)].slice(0, 10)
-        history.setValue(nextHistory)
-        try { Storage.set(HISTORY_KEY, nextHistory) } catch { /* history is optional */ }
-      } else {
-        const seen = new Set(items.value.map(item => `${item.kind}/${item.id}`))
-        items.setValue([...items.value, ...cards.filter(card => !seen.has(`${card.kind}/${card.id}`))])
-      }
-      if (!cards.length && nextPage <= 1) error.setValue("没有找到相关内容")
-    } catch (caught) {
-      error.setValue(errorText(caught))
-    } finally {
-      loading.setValue(false)
-    }
-  }
-
-  const chips: { key: Kind | "all"; title: string }[] = [
-    { key: "all", title: "全部" },
-    { key: "comic", title: "漫画" },
-    { key: "cartoon", title: "动漫" },
-    { key: "drama", title: "短剧" },
-    { key: "novel", title: "小说" },
-    { key: "mv", title: "视频" },
-  ]
-
-  return <NavigationStack>
-    <VStack spacing={10} padding={12}
-      frame={{ maxWidth: "infinity", maxHeight: "infinity", alignment: "top" }}
-      background="systemBackground" navigationContainerBackground="systemBackground"
-      navigationTitle="搜索" navigationBarTitleDisplayMode="inline"
-      toolbar={{
-        cancellationAction: <Button title="取消" action={() => dismiss()} />,
-      }}>
-      <HStack spacing={8} padding={{ horizontal: 12 }} frame={{ height: 42 }}
-        background="secondarySystemBackground" clipShape={{ type: "rect", cornerRadius: 10 }}>
-        <Image systemName="magnifyingglass" foregroundStyle="secondaryLabel" />
-        <TextField title="搜索" prompt="搜索漫画、小说、视频..."
-          value={keyword} onChanged={setKeyword}
-          onSubmit={() => void search(keyword, kind.value, 1)} />
-        {keyword ? <Button accessibilityLabel="清空" buttonStyle="plain"
-          action={() => setKeyword("")}>
-          <Image systemName="xmark.circle.fill" foregroundStyle="secondaryLabel" />
-        </Button> : null}
-      </HStack>
-
-      <ScrollView axes="horizontal" frame={{ height: 34 }}>
-        <HStack spacing={8}>
-          {chips.map(chip =>
-            <Button key={chip.key} buttonStyle="plain" action={() => {
-              kind.setValue(chip.key)
-              if (searched.value) void search(searched.value, chip.key, 1)
-            }}>
-              <Text font="footnote" padding={{ horizontal: 14, vertical: 7 }}
-                foregroundStyle={kind.value === chip.key ? "white" : "primary"}
-                background={kind.value === chip.key ? ACCENT : "secondarySystemBackground"}
-                clipShape={{ type: "rect", cornerRadius: 14 }}>
-                {chip.title}
-              </Text>
-            </Button>)}
-        </HStack>
-      </ScrollView>
-
-      <ScrollView scrollDismissesKeyboard="immediately"
-        frame={{ maxWidth: "infinity", maxHeight: "infinity" }}>
-        <VStack alignment="leading" spacing={12}>
-          {!searched.value && history.value.length ? <VStack alignment="leading" spacing={8}>
-            <Text font="subheadline">历史记录</Text>
-            <HStack spacing={8}>
-              {history.value.slice(0, 5).map(word =>
-                <Button key={word} buttonStyle="plain" action={() => {
-                  setKeyword(word)
-                  void search(word, kind.value, 1)
-                }}>
-                  <Text font="caption" padding={{ horizontal: 10, vertical: 6 }}
-                    background="secondarySystemBackground"
-                    clipShape={{ type: "rect", cornerRadius: 12 }}>{word}</Text>
-                </Button>)}
-            </HStack>
-          </VStack> : null}
-          <StateView loading={loading.value} error={error.value}
-            empty={!items.value.length && !!searched.value}
-            onRetry={() => void search(searched.value, kind.value, 1)} />
-          {items.value.length ? <>
-            <Grid items={items.value} cols={3} showKind
-              onOpen={item => void openDetail(item)} />
-            <LoadMore loading={loading.value} hasMore={page.value < total.value}
-              onLoad={() => void search(searched.value, kind.value, page.value + 1)} />
-          </> : null}
-        </VStack>
-      </ScrollView>
-    </VStack>
-  </NavigationStack>
-}
-
-function RootView() {
-  const dismiss = Navigation.useDismiss()
-  const selection = useObservable<TabKey>("home")
-  const pressedTab = useObservable<TabKey | null>(null)
-  const barWidth = useObservable(0)
-  const epoch = useObservable(0)
-  const notice = useObservable("")
-
-  async function openSettings() {
-    const choice = await Dialog.actionSheet({
-      title: "设置",
-      actions: [
-        { label: "修改站点域名" },
-        { label: "清理图片缓存", destructive: true },
-      ],
-    })
-    if (choice === 0) await editBase()
-    else if (choice === 1) {
-      await clearImageCache()
-      epoch.setValue(epoch.value + 1)
-      notice.setValue("图片缓存已清理，正在重新加载")
-    }
-  }
-
-  async function editBase() {
-    const value = await Dialog.prompt({
-      title: "站点域名",
-      message: "站点换域名时改这里，例如 https://18mh.net",
-      defaultValue: BASE,
-      confirmLabel: "保存",
-      cancelLabel: "取消",
-    })
-    if (value == null) return
-    const clean = value.trim().replace(/\/$/, "")
-    if (!/^https?:\/\/[^\s/]+/.test(clean)) {
-      notice.setValue("域名格式不对，没有保存")
-      return
-    }
-    BASE = clean
-    try { Storage.set(BASE_KEY, clean) } catch { /* still applies this run */ }
-    epoch.setValue(epoch.value + 1)
-    notice.setValue("域名已保存，正在重新加载")
-  }
-
-  const activeTab = TABS.find(tab => tab.key === selection.value) ?? TABS[0]
-
-  return <NavigationStack>
-    <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
-      background="systemBackground" navigationContainerBackground="systemBackground"
-      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.4.0" : activeTab.title}
-      navigationBarTitleDisplayMode="inline"
-      toolbar={{
-        cancellationAction: <Button title="退出" action={() => dismiss()} />,
-        primaryAction: <HStack spacing={16}>
-          <Button accessibilityLabel="刷新" buttonStyle="plain"
-            action={() => epoch.setValue(epoch.value + 1)}>
-            <Image systemName="arrow.clockwise" />
-          </Button>
-          <Button accessibilityLabel="站点域名" buttonStyle="plain"
-            action={() => void openSettings()}>
-            <Image systemName="gearshape" />
-          </Button>
-          <Button accessibilityLabel="搜索" buttonStyle="plain" action={() => {
-            void Navigation.present({
-              element: <SearchView />,
-              modalPresentationStyle: "fullScreen",
-            })
-          }}>
-            <Image systemName="magnifyingglass" />
-          </Button>
-        </HStack>,
-      }}>
-      {notice.value ? <Text font="caption" foregroundStyle="secondaryLabel"
-        padding={{ horizontal: 12, vertical: 6 }}>{notice.value}</Text> : null}
-      <VStack key={activeTab.key} spacing={0}
-        frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
-        transition={fadeTransition()}>
-        {activeTab.key === "home"
-          ? <HomePage active epoch={epoch.value} />
-          : <ListPage tab={activeTab} active epoch={epoch.value} />}
-      </VStack>
-
-      <Rectangle fill="separator" frame={{ height: 0.5 }} />
-      <GeometryReader frame={{ height: 46 }}>
-        {proxy => {
-          const itemWidth = proxy.size.width / TABS.length
-          const selectedIndex = Math.max(0,
-            TABS.findIndex(tab => tab.key === selection.value))
-          return <ZStack alignment="topLeading"
-            frame={{ width: proxy.size.width, height: 46 }}
-            background="systemBackground">
-            <Rectangle fill={ACCENT} opacity={0.14}
-              frame={{ width: itemWidth - 12, height: 38 }}
-              clipShape={{ type: "rect", cornerRadius: 12 }}
-              offset={{ x: selectedIndex * itemWidth + 6, y: 4 }}
-              animation={{ animation: easeOut(0.28), value: selectedIndex }} />
-            <HStack spacing={0} padding={{ top: 4, bottom: 4 }}
-              frame={{ width: proxy.size.width, height: 46 }}>
-        {TABS.map(tab => {
-          const selected = selection.value === tab.key
-          const pressed = pressedTab.value === tab.key
-          return <Button key={tab.key} buttonStyle="plain"
-            frame={{ maxWidth: "infinity" }}
-            action={() => {
-              pressedTab.setValue(tab.key)
-              setTimeout(() => pressedTab.setValue(null), 220)
-              animate(() => selection.setValue(tab.key))
-            }}>
-            <VStack spacing={2} frame={{ maxWidth: "infinity", height: 38 }}
-              scaleEffect={pressed ? 0.88 : 1}
-              opacity={pressed ? 0.6 : 1}
-              animation={{ animation: easeOut(0.15), value: pressed }}>
-              <Image systemName={tab.icon} font="footnote" imageScale="small"
-                foregroundStyle={selected ? ACCENT : "secondaryLabel"} />
-              <Text font={10} foregroundStyle={selected ? ACCENT : "secondaryLabel"}>
-                {tab.title}
-              </Text>
-            </VStack>
-          </Button>
-        })}
-            </HStack>
-          </ZStack>
-        }}
-      </GeometryReader>
     </VStack>
   </NavigationStack>
 }
