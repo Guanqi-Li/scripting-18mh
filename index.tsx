@@ -312,7 +312,7 @@ function ImagePlaceholder({ height, failed }: { height: number; failed?: boolean
 }
 
 /** 懒加载图片：滑到眼前才下，本地有缓存首帧直接显示，显示走 filePath。 */
-function RemoteImage({ url, height }: { url: string; height?: number }) {
+function RemoteImage({ url, height, enabled = true }: { url: string; height?: number; enabled?: boolean }) {
   const initial = useMemo(() => imageCache.get(url)
     ?? (() => {
       const path = (height ? existingThumb(url) : null) ?? cachedFilePath(url)
@@ -327,7 +327,7 @@ function RemoteImage({ url, height }: { url: string; height?: number }) {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   // 真懒加载：停留在眼前 250ms 才开始下，快速滑过去的不加载。
   function startLoad() {
-    if (started.current || image.value || timer.current) return
+    if (!enabled || started.current || image.value || timer.current) return
     timer.current = setTimeout(() => {
       timer.current = null
       if (started.current) return
@@ -338,6 +338,7 @@ function RemoteImage({ url, height }: { url: string; height?: number }) {
       })
     }, 250)
   }
+  useEffect(() => { if (enabled) startLoad() }, [enabled])
   function cancelLoad() {
     if (timer.current) {
       clearTimeout(timer.current)
@@ -381,14 +382,14 @@ function coverHeight(kind: Kind): number {
   return kind === "comic" || kind === "novel" ? 148 : 96
 }
 
-function Cover({ item, height }: { item: Item; height: number }) {
+function Cover({ item, height, enabled }: { item: Item; height: number; enabled?: boolean }) {
   if (!item.cover) return <ImagePlaceholder height={height} failed />
-  return <RemoteImage url={item.cover} height={height} />
+  return <RemoteImage url={item.cover} height={height} enabled={enabled} />
 }
 
 /** 内容卡片：按下整块变暗 + 轻微缩小，松手打开详情。 */
-function Card({ item, showKind, width, onOpen }: {
-  item: Item; showKind?: boolean; width?: number; onOpen: (item: Item) => void
+function Card({ item, showKind, width, enabled, onOpen }: {
+  item: Item; showKind?: boolean; width?: number; enabled?: boolean; onOpen: (item: Item) => void
 }) {
   const pressed = useObservable(false)
   const meta = [showKind ? KIND_LABEL[item.kind] : "", item.badge, item.meta]
@@ -407,7 +408,7 @@ function Card({ item, showKind, width, onOpen }: {
       scaleEffect={pressed.value ? 0.96 : 1}
       opacity={pressed.value ? 0.75 : 1}
       animation={{ animation: easeOut(0.15), value: pressed.value }}>
-      <Cover item={item} height={coverHeight(item.kind)} />
+      <Cover item={item} height={coverHeight(item.kind)} enabled={enabled} />
       <Text font="footnote" lineLimit={1} foregroundStyle="primary"
         frame={{ maxWidth: "infinity", alignment: "center" }}>{item.title}</Text>
       {meta ? <Text font="caption" lineLimit={1} foregroundStyle="secondaryLabel"
@@ -416,8 +417,8 @@ function Card({ item, showKind, width, onOpen }: {
   </Button>
 }
 
-function Grid({ items, cols, showKind, onOpen }: {
-  items: Item[]; cols: number; showKind?: boolean; onOpen: (item: Item) => void
+function Grid({ items, cols, showKind, settledY = 0, topOffset = 0, onOpen }: {
+  items: Item[]; cols: number; showKind?: boolean; settledY?: number; topOffset?: number; onOpen: (item: Item) => void
 }) {
   // 手工分行，行是 LazyVStack 直接子级，滑到才创建（官方文档结构）。
   const screenW = runtime.Device?.screen?.width ?? 390
@@ -429,7 +430,9 @@ function Grid({ items, cols, showKind, onOpen }: {
       <HStack key={`row-${index}-${row[0].kind}/${row[0].id}`} spacing={10} alignment="top">
         {row.map(item =>
           <Card key={`${item.kind}/${item.id}`} item={item} showKind={showKind}
-            width={cardW} onOpen={onOpen} />)}
+            width={cardW}
+            enabled={topOffset + index * 210 < settledY + 1000 && topOffset + index * 210 > settledY - 500}
+            onOpen={onOpen} />)}
       </HStack>)}
   </>
 }
@@ -498,6 +501,7 @@ function ListPage({ tab, active, epoch }: {
   const cached = pageCache.get(tab.key)
   const items = useObservable<Item[]>(cached?.items ?? [])
   const loading = useObservable(false)
+  const settledY = useObservable(0)
   const error = useObservable("")
   const page = useObservable(cached?.page ?? 0)
   const total = useObservable(cached?.total ?? 1)
@@ -545,12 +549,13 @@ function ListPage({ tab, active, epoch }: {
   }, [epoch])
 
   return <ScrollView scrollDismissesKeyboard="immediately"
+    onScrollPhaseChange={(_old: unknown, _next: unknown, ctx: { geometry: { contentOffset: { y: number } } }) => settledY.setValue(ctx.geometry.contentOffset.y)}
     frame={{ maxWidth: "infinity", maxHeight: "infinity" }} background="systemBackground">
     <LazyVStack alignment="leading" spacing={12} padding={{ top: 12, leading: 12, trailing: 12, bottom: 110 }}>
       <StateView loading={loading.value} error={error.value}
         empty={!items.value.length} onRetry={() => void load(1, false)} />
       {items.value.length ? <>
-        <Grid items={items.value} cols={tab.cols} onOpen={item => void openDetail(item)} />
+        <Grid items={items.value} cols={tab.cols} settledY={settledY.value} onOpen={item => void openDetail(item)} />
         <LoadMore loading={loading.value} hasMore={page.value < total.value}
           onLoad={() => void load(page.value + 1, true)} />
       </> : null}
@@ -561,6 +566,7 @@ function ListPage({ tab, active, epoch }: {
 function HomePage({ active, epoch }: { active: boolean; epoch: number }) {
   const sections = useObservable<{ kind: Kind; items: Item[] }[]>(homeCache.sections)
   const loading = useObservable(false)
+  const settledY = useObservable(0)
   const error = useObservable("")
   const started = useRef(homeCache.sections.length > 0)
   const lastEpoch = useRef(epoch)
@@ -596,18 +602,19 @@ function HomePage({ active, epoch }: { active: boolean; epoch: number }) {
   }, [epoch])
 
   return <ScrollView frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
+    onScrollPhaseChange={(_old: unknown, _next: unknown, ctx: { geometry: { contentOffset: { y: number } } }) => settledY.setValue(ctx.geometry.contentOffset.y)}
     background="systemBackground">
     <LazyVStack alignment="leading" spacing={18} padding={{ top: 12, leading: 12, trailing: 12, bottom: 110 }}>
       <StateView loading={loading.value} error={error.value}
         empty={!sections.value.length} onRetry={() => void load()} />
-      {sections.value.map(section => <>
+      {sections.value.map((section, sectionIndex) => <>
           <HStack key={`head-${section.kind}`} spacing={6}>
             <Rectangle fill={ACCENT} frame={{ width: 4, height: 18 }}
               clipShape={{ type: "rect", cornerRadius: 2 }} />
             <Text font="headline">{KIND_LABEL[section.kind]}</Text>
             <Spacer />
           </HStack>
-          <Grid items={section.items}
+          <Grid items={section.items} settledY={settledY.value} topOffset={sectionIndex * 950}
             cols={section.kind === "comic" || section.kind === "novel" ? 3 : 2}
             onOpen={item => void openDetail(item)} />
         </>)}
@@ -652,6 +659,7 @@ function ReaderView({ item, chapters, chapter, onChapter }: {
   const images = useObservable<string[]>([])
   const text = useObservable("")
   const loading = useObservable(false)
+  const settledY = useObservable(0)
   const error = useObservable("")
 
   async function load() {
@@ -711,6 +719,7 @@ function DetailView({ initial }: { initial: Item }) {
   const item = useObservable<Item>(initial)
   const detail = useObservable<Detail | null>(null)
   const loading = useObservable(false)
+  const settledY = useObservable(0)
   const error = useObservable("")
   const chapter = useObservable<Chapter | null>(null)
   const range = useObservable(0)
@@ -884,6 +893,7 @@ function SearchView() {
   const kind = useObservable<Kind | "all">("all")
   const items = useObservable<Item[]>([])
   const loading = useObservable(false)
+  const settledY = useObservable(0)
   const error = useObservable("")
   const page = useObservable(0)
   const total = useObservable(1)
@@ -994,7 +1004,7 @@ function SearchView() {
             empty={!items.value.length && !!searched.value}
             onRetry={() => void search(searched.value, kind.value, 1)} />
           {items.value.length ? <>
-            <Grid items={items.value} cols={3} showKind
+            <Grid items={items.value} cols={3} showKind settledY={settledY.value}
               onOpen={item => void openDetail(item)} />
             <LoadMore loading={loading.value} hasMore={page.value < total.value}
               onLoad={() => void search(searched.value, kind.value, page.value + 1)} />
@@ -1057,7 +1067,7 @@ function RootView() {
   return <NavigationStack>
     <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
       background="systemBackground" navigationContainerBackground="systemBackground"
-      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.9.9" : activeTab.title}
+      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.10.0" : activeTab.title}
       navigationBarTitleDisplayMode="inline"
       toolbar={{
         cancellationAction: <Button title="退出" action={() => dismiss()} />,
