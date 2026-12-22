@@ -52,7 +52,7 @@ import {
   parseCards, parseComicImages, parseDetail, parseHome, parseNovelText,
   parseTotalPages,
 } from "./core"
-import { decodeSiteImage } from "./aes"
+import { decodeSiteImage, decodeSiteImageNative } from "./aes"
 
 const ACCENT = "#e93d82"
 const BASE_KEY = "18mh.base.v1"
@@ -181,6 +181,8 @@ async function decryptImage(url: string, bytes: Uint8Array): Promise<Uint8Array>
   if (decryptActive >= 3) await new Promise<void>(resolve => decryptWaiters.push(resolve))
   decryptActive++
   try {
+    const native = decodeSiteImageNative(url, bytes)
+    if (native) return native
     return runtime.Thread
       ? await runtime.Thread.runInBackground(() => decodeSiteImage(url, bytes))
       : decodeSiteImage(url, bytes)
@@ -1039,7 +1041,7 @@ function RootView() {
   return <NavigationStack>
     <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
       background="systemBackground" navigationContainerBackground="systemBackground"
-      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.6.1" : activeTab.title}
+      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.7.0" : activeTab.title}
       navigationBarTitleDisplayMode="inline"
       toolbar={{
         cancellationAction: <Button title="退出" action={() => dismiss()} />,

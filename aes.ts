@@ -182,3 +182,33 @@ export async function decodeSiteImageAsync(
   if (isBnc) return stripPkcs7(out)
   return isPlainImage(out) ? out : bytes
 }
+
+/** 原生解密（node:crypto 的 AES 由系统实现，速度是纯 JS 的几十倍）。不可用时返回 null。 */
+export function decodeSiteImageNative(url: string, bytes: Uint8Array): Uint8Array | null {
+  if (isPlainImage(bytes)) return bytes
+  try {
+    const req = (globalThis as { require?: (name: string) => unknown }).require
+    if (!req) return null
+    const crypto = req("node:crypto") as {
+      createDecipheriv(algo: string, key: Uint8Array, iv: Uint8Array | null): {
+        setAutoPadding(auto: boolean): void
+        update(data: Uint8Array): Uint8Array
+        final(): Uint8Array
+      }
+    }
+    const isBnc = /\.bnc(\?|$)/i.test(url)
+    const decipher = isBnc
+      ? crypto.createDecipheriv("aes-128-ecb", asciiBytes("525202f9149e061d"), null)
+      : crypto.createDecipheriv("aes-128-cbc", asciiBytes("f5d965df75336270"), asciiBytes("97b60394abc2fbe1"))
+    if (!isBnc) decipher.setAutoPadding(false)
+    const head = decipher.update(bytes)
+    const tail = decipher.final()
+    const out = new Uint8Array(head.length + tail.length)
+    out.set(head)
+    out.set(tail, head.length)
+    if (isBnc) return out
+    return isPlainImage(out) ? out : bytes
+  } catch {
+    return null
+  }
+}
