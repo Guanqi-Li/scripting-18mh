@@ -641,8 +641,12 @@ function ListPage({ tab, active, epoch, resetSignal }: {
   const query = useRef<Record<string, string>>(cached?.query ?? {})
   const selected = useObservable<Record<string, string>>(pending ? { tag: pending.label } : cached?.selected ?? {})
 
+  const reloadPending = useRef(false)
   async function load(nextPage: number, append: boolean) {
-    if (loading.value) return
+    if (loading.value) {
+      if (!append) reloadPending.current = true
+      return
+    }
     loading.setValue(true)
     error.setValue("")
     try {
@@ -680,6 +684,10 @@ function ListPage({ tab, active, epoch, resetSignal }: {
       error.setValue(errorText(caught))
     } finally {
       loading.setValue(false)
+      if (reloadPending.current) {
+        reloadPending.current = false
+        void load(1, false)
+      }
     }
   }
 
@@ -789,6 +797,10 @@ function HomePage({ active, epoch }: { active: boolean; epoch: number }) {
       error.setValue(errorText(caught))
     } finally {
       loading.setValue(false)
+      if (reloadPending.current) {
+        reloadPending.current = false
+        void load(1, false)
+      }
     }
   }
 
@@ -1522,7 +1534,7 @@ function RootView() {
 
   async function openSettings() {
     const choice = await Dialog.actionSheet({
-      title: "设置 · 版本 1.25.4",
+      title: "设置 · 版本 1.25.5",
       actions: [
         { label: "修改站点域名" },
         { label: "清理图片缓存", destructive: true },
