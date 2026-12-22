@@ -26,6 +26,7 @@ export type Detail = {
   chapters: Chapter[]
   stream: string
   playScript: string
+  episodes: { n: number; id: string; path: string }[]
   recommend: Item[]
   notFound: boolean
 }
@@ -285,12 +286,29 @@ export function parseDetail(html: string, base: string, self: Item): Detail {
     }
   }
 
+  // 短剧/动漫选集：每一集是独立详情页，链接文字「第N集」
+  const episodes: { n: number; id: string; path: string }[] = []
+  if (self.kind === "drama" || self.kind === "cartoon" || self.kind === "mv") {
+    const seenEp = new Set<number>()
+    for (const match of html.matchAll(
+      /<a\b[^>]*href=["']([^"']*\/(?:drama|cartoon|mv)\/detail\/(\d+))["'][^>]*>([\s\S]*?)<\/a>/gi)) {
+      const label = stripTags(match[3]).replace(/\s+/g, "")
+      const ep = label.match(/^第(\d+)集/)
+      if (!ep) continue
+      const n = Number(ep[1])
+      if (seenEp.has(n)) continue
+      seenEp.add(n)
+      episodes.push({ n, id: match[2], path: absolute(match[1], base).replace(base, "") })
+    }
+    episodes.sort((a, b) => a.n - b.n)
+  }
+
   const recommend = parseCards(html, base)
     .filter(card => !(card.kind === self.kind && card.id === self.id))
     .slice(0, 9)
 
   const author = html.match(/"author"\s*:\s*\{[^}]*"name"\s*:\s*"([^"]+)"/)?.[1]?.trim() ?? ""
-  return { title, cover, intro, status, updated, author, tags, chapters, stream, playScript, recommend, notFound }
+  return { title, cover, intro, status, updated, author, tags, chapters, stream, playScript, episodes, recommend, notFound }
 }
 
 /** 漫画阅读页：竖向连续图片，过滤站内静态图与广告图。 */

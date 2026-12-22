@@ -1155,7 +1155,33 @@ function DetailView({ initial }: { initial: Item }) {
                       <Spacer />
                     </HStack>
                   : <VStack alignment="leading" spacing={10}>
-                      <VideoBlock item={current} detail={data} />
+                      <VideoBlock key={current.id} item={current} detail={data} />
+                      {data.episodes.length > 1 ? <VStack alignment="leading" spacing={8}>
+                        <Text font="subheadline">{`选集（共 ${data.episodes.length} 集）`}</Text>
+                        {Array.from(
+                          { length: Math.ceil(data.episodes.length / 5) },
+                          (_, row) => data.episodes.slice(row * 5, row * 5 + 5),
+                        ).map((rowItems, row) =>
+                          <HStack key={row} spacing={8}>
+                            {rowItems.map(ep =>
+                              <Button key={ep.n} buttonStyle="plain"
+                                frame={{ maxWidth: "infinity" }}
+                                action={() => {
+                                  if (ep.id === current.id) return
+                                  const target = { ...current, id: ep.id, path: ep.path }
+                                  item.setValue(target)
+                                  void load(target)
+                                }}>
+                                <Text font="footnote"
+                                  frame={{ maxWidth: "infinity", height: 38, alignment: "center" }}
+                                  foregroundStyle={ep.id === current.id ? "white" : "primary"}
+                                  background={ep.id === current.id ? ACCENT : "secondarySystemBackground"}
+                                  clipShape={{ type: "rect", cornerRadius: 10 }}>
+                                  {`第${ep.n}集`}
+                                </Text>
+                              </Button>)}
+                          </HStack>)}
+                      </VStack> : null}
                       <Text font="headline">{data.title}</Text>
                       {data.updated
                         ? <Text font="caption" foregroundStyle="secondaryLabel">
@@ -1442,7 +1468,7 @@ function RootView() {
   return <NavigationStack>
     <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
       background="systemBackground" navigationContainerBackground="systemBackground"
-      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.19.5" : activeTab.title}
+      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.20.0" : activeTab.title}
       navigationBarTitleDisplayMode="inline"
       toolbar={{
         cancellationAction: <Button title="退出" action={() => dismiss()} />,
