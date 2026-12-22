@@ -184,7 +184,7 @@ async function decryptImage(url: string, bytes: Uint8Array): Promise<Uint8Array>
     return decodeSiteImageAsync(url, bytes)
   } finally {
     decryptActive--
-    decryptWaiters.pop()?.()
+    decryptWaiters.shift()?.()
   }
 }
 
@@ -287,7 +287,7 @@ async function loadImage(url: string, needSize = false): Promise<LoadedImage | n
       return null
     } finally {
       imageActive--
-      imageWaiters.pop()?.()
+      imageWaiters.shift()?.()
       imageInflight.delete(url)
     }
   })()
@@ -1200,7 +1200,7 @@ function RootView() {
   return <NavigationStack>
     <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
       background="systemBackground" navigationContainerBackground="systemBackground"
-      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.15.1" : activeTab.title}
+      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.15.2" : activeTab.title}
       navigationBarTitleDisplayMode="inline"
       toolbar={{
         cancellationAction: <Button title="退出" action={() => dismiss()} />,
