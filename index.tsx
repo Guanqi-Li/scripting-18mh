@@ -644,6 +644,20 @@ function ListPage({ tab, active, epoch, resetSignal }: {
     : cached?.basePath ?? tab.path)
   const query = useRef<Record<string, string>>(cached?.query ?? {})
   const currentUrl = useRef(cached?.basePath ?? tab.path)
+  const rowSel = useRef<Record<string, { label: string; href?: string; key?: string; value?: string }>>({})
+  function rebuildFilterUrl() {
+    // 同一行后选替换先选，不同行组合；每次从各行当前选择重建网址
+    const hrefOf = (row: string) => {
+      const o = rowSel.current[row]
+      return o?.href && o.label !== "全部" ? o.href : ""
+    }
+    basePath.current = hrefOf("tag") || hrefOf("category") || hrefOf("sort") || tab.path
+    const nextQuery: Record<string, string> = {}
+    for (const o of Object.values(rowSel.current)) {
+      if (o.key && o.value) nextQuery[o.key] = o.value
+    }
+    query.current = nextQuery
+  }
   const selected = useObservable<Record<string, string>>(pending ? { tag: pending.label } : cached?.selected ?? {})
 
   const reloadPending = useRef(false)
@@ -709,6 +723,7 @@ function ListPage({ tab, active, epoch, resetSignal }: {
     if (resetSignal !== lastReset.current) {
       lastReset.current = resetSignal
       selected.setValue({})
+      rowSel.current = {}
       basePath.current = tab.path
       query.current = {}
       void load(1, false)
@@ -743,8 +758,8 @@ function ListPage({ tab, active, epoch, resetSignal }: {
                 const activeOption = (selected.value[row.name] ?? row.options[0].label) === option.label
                 return <Button key={option.label} buttonStyle="plain" action={() => {
                   selected.setValue({ ...selected.value, [row.name]: option.label })
-                  if (option.href) basePath.current = option.href
-                  if (option.key) query.current = { ...query.current, [option.key]: option.value ?? "" }
+                  rowSel.current = { ...rowSel.current, [row.name]: option }
+                  rebuildFilterUrl()
                   pageCache.set(tab.key, { items: items.value, page: page.value, total: total.value, filters: filters.value, selected: selected.value, basePath: basePath.current, query: query.current })
                   void load(1, false)
                 }}>
@@ -759,7 +774,8 @@ function ListPage({ tab, active, epoch, resetSignal }: {
                   element: <TagPickerView kind={tab.key} title={tab.title}
                     onPick={(label, href) => {
                       selected.setValue({ ...selected.value, tag: label })
-                      basePath.current = href
+                      rowSel.current = { ...rowSel.current, tag: { label, href } }
+                      rebuildFilterUrl()
                       void load(1, false)
                     }} />,
                   modalPresentationStyle: "fullScreen",
@@ -1540,7 +1556,7 @@ function RootView() {
 
   async function openSettings() {
     const choice = await Dialog.actionSheet({
-      title: "设置 · 版本 1.25.6",
+      title: "设置 · 版本 1.25.7",
       actions: [
         { label: "修改站点域名" },
         { label: "清理图片缓存", destructive: true },
