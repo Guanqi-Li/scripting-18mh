@@ -97,7 +97,7 @@ function imageFromChunk(chunk: string, base: string): { cover: string; alt: stri
   return { cover: "", alt: "" }
 }
 
-const BADGE = /^(连载中|已完结|完结|更新中)$|^\d{1,2}:\d{2}(:\d{2})?$|^第\s*\d+\s*[集话章]$/
+const BADGE = /^(连载中|已完结|完结|更新中)$|^\d{1,2}:\d{2}(:\d{2})?$|^第\s*\d+\s*[集话章]$|^更新至第\s*\d+\s*[集话章]$/
 const NOISE = /^[\d.,]+[MKmk万]?$|^\d+\s*(小时|分钟|天|周|个月|年)前$|^(喜欢|观看|收藏|分享|评论|评分|广告|热门|最新|全部)$/
 
 function pickTitle(candidates: string[]): string {
@@ -113,7 +113,7 @@ export function parseCards(html: string, base: string): Item[] {
   const anchorRe = /<a\b[^>]*href=["']([^"']*?\/(comic|novel|mv|cartoon|drama)\/detail\/(\d+)[^"']*)["'][^>]*>([\s\S]*?)<\/a>/gi
   const matches = [...html.matchAll(anchorRe)]
   const order: string[] = []
-  const byKey = new Map<string, Item & { titles: string[]; metas: string[] }>()
+  const byKey = new Map<string, Item & { titles: string[]; metas: string[]; cardTitle: string; cardMeta: string }>()
 
   matches.forEach((match, index) => {
     const [, href, kindRaw, id, inner] = match
@@ -135,10 +135,25 @@ export function parseCards(html: string, base: string): Item[] {
     if (!item) {
       item = {
         kind, id, title: "", cover: "", badge: "", meta: "",
-        path: `/${kind}/detail/${id}`, titles: [], metas: [],
+        path: `/${kind}/detail/${id}`, titles: [], metas: [], cardTitle: "", cardMeta: "",
       }
       byKey.set(key, item)
       order.push(key)
+    }
+    // 原站卡片结构：jm-card__title 是作品名，jm-card__badge 是状态，
+    // jm-card__cat 是作者|分类。优先按结构取，取不到再走下面的猜测。
+    const titleBlock = chunk.match(/jm-card__title[^>]*>([\s\S]*?)<\/h3>/i)
+    if (titleBlock && !item.cardTitle) {
+      item.cardTitle = stripTags(titleBlock[1]).replace(/\s+/g, " ").trim()
+    }
+    const badgeBlock = chunk.match(/jm-card__badge[^>]*>([\s\S]*?)<\/span>/i)
+    if (badgeBlock && !item.badge) {
+      item.badge = stripTags(badgeBlock[1]).replace(/\s+/g, " ").trim()
+    }
+    const catBlock = chunk.match(/jm-card__cat[^>]*>([\s\S]*?)<\/div>/i)
+    if (catBlock && !item.cardMeta) {
+      item.cardMeta = stripTags(catBlock[1]).split("\n").join(" · ")
+        .replace(/\s*·\s*\|\s*/g, " · ").replace(/^·\s*|\s*·$/g, "").trim()
     }
     const { cover, alt } = imageFromChunk(chunk, base)
     if (cover && !item.cover) item.cover = cover
@@ -160,8 +175,8 @@ export function parseCards(html: string, base: string): Item[] {
   return order
     .map(key => byKey.get(key)!)
     .map(item => {
-      const title = pickTitle(item.titles)
-      const meta = [...new Set(item.metas)]
+      const title = item.cardTitle || pickTitle(item.titles)
+      const meta = item.cardMeta || [...new Set(item.metas)]
         .filter(line => line !== title && !title.includes(line))
         .slice(0, 3)
         .join(" · ")
