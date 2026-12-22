@@ -35,6 +35,12 @@ button{font:inherit;border:0;background:none;color:inherit}
 .bar button:active{background:rgba(0,0,0,.08)}
 .bar button:disabled{opacity:.3}
 #tail{padding:26px 16px calc(env(safe-area-inset-bottom) + 90px);text-align:center;color:#999;font-size:14px}
+#pages.paged{display:flex;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;height:100dvh;padding-top:0;scrollbar-width:none}
+#pages.paged::-webkit-scrollbar{display:none}
+#pages.paged .page{flex:0 0 100vw;width:100vw;height:100dvh;min-height:0;scroll-snap-align:start;overflow-y:auto;display:flex;align-items:center}
+#pages.paged .page img{width:100%}
+#pages.paged .text{flex:0 0 100vw;width:100vw;height:100dvh;scroll-snap-align:start;overflow:hidden;padding-top:calc(env(safe-area-inset-top) + 64px)}
+body.paged #tail{display:none}
 #catalog{position:fixed;inset:0;z-index:20;background:#fff;display:none;flex-direction:column}
 #catalog.open{display:flex}
 #catHead{display:flex;align-items:center;padding:calc(env(safe-area-inset-top) + 12px) 16px 12px;border-bottom:1px solid #eee;font-weight:600}
@@ -44,11 +50,12 @@ button{font:inherit;border:0;background:none;color:inherit}
 </style></head><body>
 <div id="pages"></div><div id="tail">正在加载章节…</div>
 <div class="bar" id="top"><button id="back">‹ 返回</button><div id="title"></div><div style="width:64px"></div></div>
-<div class="bar" id="bottom"><button id="prev">上一章</button><button id="catBtn">目录</button><button id="next">下一章</button></div>
+<div class="bar" id="bottom"><button id="prev">上一章</button><button id="catBtn">目录</button><button id="modeBtn"></button><button id="next">下一章</button></div>
 <div id="catalog"><div id="catHead"><span style="flex:1">目录</span><button id="catClose" style="font-size:16px;padding:6px 10px">关闭</button></div><div id="catList"></div></div>
 <script>
 var DATA=${JSON.stringify(data)};
 var chapters=DATA.chapters, cur=DATA.current, loadedTo=cur-1, loading=false, bars=true;
+var mode=DATA.kind==='novel'?'paged':'scroll';
 var $=function(id){return document.getElementById(id)};
 // ---- bridge ----
 var seq=0, waiters={};
@@ -105,7 +112,7 @@ function pump(){while(active<4&&queue.length){var job=queue.shift();active++;
  job().then(function(){active--;pump()},function(){active--;pump()})}}
 var io=new IntersectionObserver(function(entries){
  entries.forEach(function(e){if(e.isIntersecting){io.unobserve(e.target);loadPage(e.target)}})
-},{rootMargin:'900px 0px'});
+},{rootMargin:'900px'});
 function loadPage(wrap){queue.push(function(){return fetchPage(wrap)});pump()}
 function fetchPage(wrap){
  var url=wrap.dataset.url,st=wrap.querySelector('.st');
@@ -125,10 +132,25 @@ function fail(wrap,msg){var st=wrap.querySelector('.st');
 function appendChapter(idx,urls,text){
  var pages=$('pages');
  if(DATA.kind==='novel'){
-  var div=document.createElement('div');div.className='text';div.dataset.chapter=idx;
-  var h=document.createElement('h2');h.textContent=chapters[idx].label;div.appendChild(h);
-  div.appendChild(document.createTextNode(text||''));
-  pages.appendChild(div);loadedTo=idx;updateTail();return;
+  var paras=(text||'').split(/\n\n+/);
+  if(mode==='paged'){
+   var perPage=Math.max(200,Math.floor((window.innerHeight-170)/34)*Math.floor((window.innerWidth-40)/18));
+   var chunks=[],buf='';
+   paras.forEach(function(p){
+    while(p.length>perPage){if(buf){chunks.push(buf);buf=''}chunks.push(p.slice(0,perPage));p=p.slice(perPage)}
+    if(buf.length+p.length+2>perPage){chunks.push(buf);buf=p}else buf=buf?buf+'\n\n'+p:p});
+   if(buf)chunks.push(buf);
+   chunks.forEach(function(chunk,i){
+    var d=document.createElement('div');d.className='text';d.dataset.chapter=idx;
+    if(i===0){var h=document.createElement('h2');h.textContent=chapters[idx].label;d.appendChild(h)}
+    d.appendChild(document.createTextNode(chunk));pages.appendChild(d)});
+  }else{
+   var div=document.createElement('div');div.className='text';div.dataset.chapter=idx;
+   var h=document.createElement('h2');h.textContent=chapters[idx].label;div.appendChild(h);
+   div.appendChild(document.createTextNode(text||''));
+   pages.appendChild(div);
+  }
+  loadedTo=idx;updateTail();return;
  }
  urls.forEach(function(url,i){
   var wrap=document.createElement('div');wrap.className='page';
@@ -143,7 +165,7 @@ function updateTail(){
 function requestChapter(idx,append){
  if(idx<0||idx>=chapters.length||loading)return Promise.resolve();
  loading=true;
- if(!append){$('pages').innerHTML='';window.scrollTo(0,0);loadedTo=idx-1;cur=idx;
+ if(!append){$('pages').innerHTML='';window.scrollTo(0,0);$('pages').scrollLeft=0;loadedTo=idx-1;cur=idx;
   $('tail').textContent='正在加载章节…';syncBars()}
  else $('tail').textContent='正在加载下一章…';
  return bridge('chapter',{n:chapters[idx].n}).then(function(res){
@@ -155,6 +177,23 @@ function requestChapter(idx,append){
    b.onclick=function(){requestChapter(idx,append)};$('tail').appendChild(b)}
  });
 }
+function applyMode(){
+ $('pages').classList.toggle('paged',mode==='paged');
+ document.body.classList.toggle('paged',mode==='paged');
+ $('modeBtn').textContent=mode==='paged'?'下拉':'翻页';
+}
+$('modeBtn').onclick=function(){
+ mode=mode==='paged'?'scroll':'paged';applyMode();requestChapter(cur,false)};
+$('pages').addEventListener('scroll',function(){
+ if(mode!=='paged')return;
+ var el=$('pages');
+ if(!loading&&loadedTo<chapters.length-1&&el.scrollLeft+el.clientWidth>el.scrollWidth-1400)
+  requestChapter(loadedTo+1,true);
+ var mid=el.scrollLeft+80,found=cur;
+ document.querySelectorAll('.page,.text').forEach(function(p){
+  if(p.offsetLeft<=mid)found=Number(p.dataset.chapter)});
+ if(found!==cur){cur=found;syncBars();bridge('progress',{n:chapters[cur].n})}
+},{passive:true});
 function syncBars(){
  $('title').textContent=chapters[cur]?chapters[cur].label:'';
  $('prev').disabled=cur<=0;$('next').disabled=cur>=chapters.length-1;
@@ -180,8 +219,14 @@ document.addEventListener('pointerdown',function(e){
  tap={x:e.clientX,y:e.clientY}});
 document.addEventListener('pointermove',function(e){
  if(tap&&Math.hypot(e.clientX-tap.x,e.clientY-tap.y)>10)tap=null});
-document.addEventListener('pointerup',function(){
- if(!tap)return;tap=null;bars=!bars;
+document.addEventListener('pointerup',function(e){
+ if(!tap)return;var x=tap.x;tap=null;
+ if(mode==='paged'&&!bars||mode==='paged'&&bars){
+  var w=window.innerWidth,el=$('pages');
+  if(x<w*0.3){el.scrollBy({left:-w,behavior:'smooth'});return}
+  if(x>w*0.7){el.scrollBy({left:w,behavior:'smooth'});return}
+ }
+ bars=!bars;
  $('top').classList.toggle('hide',!bars);
  $('bottom').classList.toggle('hide',!bars)});
 // 按钮
@@ -199,7 +244,7 @@ $('catBtn').onclick=function(){
  $('catalog').classList.add('open');
  var curEl=list.querySelector('.cur');if(curEl)curEl.scrollIntoView({block:'center'})};
 $('catClose').onclick=function(){$('catalog').classList.remove('open')};
-syncBars();
+applyMode();syncBars();
 requestChapter(cur,false);
 </script></body></html>`
 }

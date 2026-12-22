@@ -333,7 +333,8 @@ export function parseNovelText(html: string): string {
   for (const match of html.matchAll(/<p\b[^>]*>([\s\S]*?)<\/p>/gi)) {
     const line = stripTags(match[1]).replace(/\n+/g, " ").trim()
     if (line.length < 2) continue
-    if (/广告|上一章|下一章|返回目录|禁漫天堂|添加到主屏幕|APP下载/.test(line)) continue
+    if (/广告|上一章|下一章|返回目录|禁漫天堂|添加到主屏幕|APP下载|精彩内容|收藏追更|暂无数据|加载中|只有您本人可以看到|成人二次元|永久地址|域名被墙/.test(line)) continue
+    if (/^(浏览|我的|更多|首页|漫画|动漫|短剧|小说|视频|搜索)$/.test(line)) continue
     paragraphs.push(line)
   }
   if (paragraphs.length) return paragraphs.join("\n\n")
