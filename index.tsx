@@ -49,7 +49,7 @@ const fadeTransition = () => {
 }
 import {
   Chapter, Detail, Item, Kind, KIND_LABEL,
-  parseCards, parseComicImages, parseDetail, parseHome, parseNovelText,
+  parseCards, parseComicImages, parseFilters, parseDetail, parseHome, parseNovelText,
   parseTotalPages,
 } from "./core"
 import { decodeSiteImageAsync } from "./aes"
@@ -507,14 +507,22 @@ function ListPage({ tab, active, epoch }: {
   const total = useObservable(cached?.total ?? 1)
   const started = useRef(!!cached)
   const lastEpoch = useRef(epoch)
+  const filters = useObservable<ReturnType<typeof parseFilters>>([])
+  const basePath = useRef(tab.path)
+  const query = useRef<Record<string, string>>({})
+  const selected = useObservable<Record<string, string>>({})
 
   async function load(nextPage: number, append: boolean) {
     if (loading.value) return
     loading.setValue(true)
     error.setValue("")
     try {
-      const path = nextPage <= 1 ? tab.path : `${tab.path}/page/${nextPage}`
+      const qs = Object.entries(query.current).filter(([, v]) => v)
+        .map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join("&")
+      const rawPath = nextPage <= 1 ? basePath.current : `${basePath.current}/page/${nextPage}`
+      const path = qs ? `${rawPath}?${qs}` : rawPath
       const html = await fetchHtml(path)
+      if (!filters.value.length) filters.setValue(parseFilters(html))
       const cards = parseCards(html, BASE)
         .filter(card => tab.key === "home" || card.kind === tab.key)
       total.setValue(parseTotalPages(html))
@@ -552,6 +560,30 @@ function ListPage({ tab, active, epoch }: {
     onScrollPhaseChange={(_old: unknown, _next: unknown, ctx: { geometry: { contentOffset: { y: number } } }) => settledY.setValue(ctx.geometry.contentOffset.y)}
     frame={{ maxWidth: "infinity", maxHeight: "infinity" }} background="systemBackground">
     <LazyVStack alignment="leading" spacing={12} padding={{ top: 12, leading: 12, trailing: 12, bottom: 110 }}>
+      {filters.value.map(row =>
+        <HStack key={row.name} spacing={8} alignment="center">
+          <Text font="footnote" foregroundStyle="secondaryLabel"
+            frame={{ width: 36 }}>{row.label}</Text>
+          <ScrollView axes="horizontal" scrollIndicator="never">
+            <HStack spacing={8}>
+              {row.options.map(option => {
+                const activeOption = (selected.value[row.name] ?? row.options[0].label) === option.label
+                return <Button key={option.label} buttonStyle="plain" action={() => {
+                  selected.setValue({ ...selected.value, [row.name]: option.label })
+                  if (option.href) basePath.current = option.href
+                  if (option.key) query.current = { ...query.current, [option.key]: option.value ?? "" }
+                  pageCache.delete(tab.key)
+                  void load(1, false)
+                }}>
+                  <Text font="footnote" padding={{ horizontal: 12, vertical: 6 }}
+                    foregroundStyle={activeOption ? "white" : "primary"}
+                    background={activeOption ? ACCENT : "secondarySystemBackground"}
+                    clipShape={{ type: "rect", cornerRadius: 14 }}>{option.label}</Text>
+                </Button>
+              })}
+            </HStack>
+          </ScrollView>
+        </HStack>)}
       <StateView loading={loading.value} error={error.value}
         empty={!items.value.length} onRetry={() => void load(1, false)} />
       {items.value.length ? <>
@@ -1068,7 +1100,7 @@ function RootView() {
   return <NavigationStack>
     <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
       background="systemBackground" navigationContainerBackground="systemBackground"
-      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.10.1" : activeTab.title}
+      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.11.0" : activeTab.title}
       navigationBarTitleDisplayMode="inline"
       toolbar={{
         cancellationAction: <Button title="退出" action={() => dismiss()} />,

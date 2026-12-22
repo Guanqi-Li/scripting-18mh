@@ -278,3 +278,42 @@ export function parseNovelText(html: string): string {
   if (paragraphs.length) return paragraphs.join("\n\n")
   return stripTags(html).slice(0, 20000)
 }
+
+export type FilterOption = { label: string; href?: string; key?: string; value?: string }
+export type FilterRow = { name: string; label: string; options: FilterOption[] }
+
+/** 解析列表页顶部筛选框（分类/标签/状态/字数/排序等，行数随栏目不同）。 */
+export function parseFilters(html: string): FilterRow[] {
+  const start = html.indexOf("data-filter-bar")
+  if (start < 0) return []
+  const seg = html.slice(start, start + 30000)
+  const rows: FilterRow[] = []
+  const parts = seg.split('data-filter-row="').slice(1)
+  for (const part of parts) {
+    const name = part.split('"')[0]
+    const chunk = part.slice(0, 6000)
+    const options: FilterOption[] = []
+    const re = /<a[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>|data-filter-key="([^"]+)" data-filter-value="([^"]*)"[^>]*>([^<]+)/g
+    let m: RegExpExecArray | null
+    while ((m = re.exec(chunk))) {
+      if (m[1]) {
+        const label = stripTags(m[2]).trim()
+        if (!label || label.length > 12 || m[1].includes("/detail/") || m[1].endsWith("/tags")) continue
+        if (options.some(o => o.label === label)) continue
+        options.push({ label, href: m[1] })
+      } else {
+        const label = m[5].trim()
+        if (!label || options.some(o => o.label === label)) continue
+        options.push({ label, key: m[3], value: m[4] })
+      }
+    }
+    if (options.length > 1) {
+      const labelMap: Record<string, string> = {
+        category: "分类", tag: "标签", status: "状态", length: "字数", sort: "排序",
+      }
+      rows.push({ name, label: labelMap[name] ?? name, options: options.slice(0, 30) })
+    }
+    if (name === "sort") break
+  }
+  return rows
+}
