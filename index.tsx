@@ -809,6 +809,7 @@ function VideoBlock({ item, detail }: { item: Item; detail: Detail }) {
   const stream = useObservable(detail.stream)
   const resolving = useObservable(!!detail.playScript && !detail.stream)
   const diag = useObservable(detail.playScript ? "" : "详情页没解析到播放脚本")
+  const showPlayer = useObservable(false)
   useEffect(() => {
     let alive = true
     if (!detail.stream && detail.playScript) {
@@ -834,7 +835,11 @@ function VideoBlock({ item, detail }: { item: Item; detail: Detail }) {
     return () => { alive = false }
   }, [detail.playScript])
   useEffect(() => {
-    if (stream.value && player) player.setSource(stream.value)
+    if (stream.value && player) {
+      player.setSource(stream.value)
+      const timer = setTimeout(() => showPlayer.setValue(true), 400)
+      return () => clearTimeout(timer)
+    }
   }, [stream.value])
   useEffect(() => () => {
     try { player?.dispose() } catch { /* already gone */ }
@@ -843,10 +848,12 @@ function VideoBlock({ item, detail }: { item: Item; detail: Detail }) {
   if (player) {
     return <ZStack frame={{ maxWidth: "infinity", height: 220 }} background="black"
       clipShape={{ type: "rect", cornerRadius: 10 }}>
-      <AVPlayerView player={player} pipStatus={pipStatus}
-        renderingMode="controller" showsPlaybackControls
-        frame={{ maxWidth: "infinity", height: 220 }} />
-      {stream.value ? null : resolving.value
+      {showPlayer.value
+        ? <AVPlayerView key={stream.value} player={player} pipStatus={pipStatus}
+            renderingMode="controller" showsPlaybackControls
+            frame={{ maxWidth: "infinity", height: 220 }} />
+        : null}
+      {showPlayer.value ? null : resolving.value || stream.value
         ? <VStack spacing={8}>
             <ProgressView />
             <Text font="caption" foregroundStyle="rgba(255,255,255,0.75)">正在解析播放地址…</Text>
@@ -1195,13 +1202,16 @@ function DetailView({ initial }: { initial: Item }) {
                               <Button key={ep.n} buttonStyle="plain"
                                 frame={{ maxWidth: "infinity" }}
                                 action={() => { void switchEpisode(ep) }}>
-                                <Text font="footnote"
-                                  frame={{ maxWidth: "infinity", height: 34, alignment: "center" }}
-                                  foregroundStyle={(epId.value ?? (data.episodes.some(e => e.id === current.id) ? current.id : data.episodes[0]?.id)) === ep.id ? "white" : "primary"}
+                                <HStack frame={{ maxWidth: "infinity", height: 38 }}
                                   background={(epId.value ?? (data.episodes.some(e => e.id === current.id) ? current.id : data.episodes[0]?.id)) === ep.id ? ACCENT : "rgba(120,120,128,0.16)"}
-                                  clipShape={{ type: "rect", cornerRadius: 17 }}>
-                                  {`第${ep.n}集`}
-                                </Text>
+                                  clipShape={{ type: "rect", cornerRadius: 10 }}>
+                                  <Spacer />
+                                  <Text font="footnote"
+                                    foregroundStyle={(epId.value ?? (data.episodes.some(e => e.id === current.id) ? current.id : data.episodes[0]?.id)) === ep.id ? "white" : "primary"}>
+                                    {`第${ep.n}集`}
+                                  </Text>
+                                  <Spacer />
+                                </HStack>
                               </Button>)}
                           </HStack>)}
                       </VStack> : null}
@@ -1491,7 +1501,7 @@ function RootView() {
   return <NavigationStack>
     <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
       background="systemBackground" navigationContainerBackground="systemBackground"
-      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.20.3" : activeTab.title}
+      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.20.4" : activeTab.title}
       navigationBarTitleDisplayMode="inline"
       toolbar={{
         cancellationAction: <Button title="退出" action={() => dismiss()} />,
