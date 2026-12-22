@@ -545,8 +545,8 @@ function TagPickerView({ kind, title, onPick }: {
   </NavigationStack>
 }
 
-function ListPage({ tab, active, epoch }: {
-  tab: (typeof TABS)[number]; active: boolean; epoch: number
+function ListPage({ tab, active, epoch, resetSignal }: {
+  tab: (typeof TABS)[number]; active: boolean; epoch: number; resetSignal: number
 }) {
   const cached = pageCache.get(tab.key)
   const items = useObservable<Item[]>(cached?.items ?? [])
@@ -599,6 +599,17 @@ function ListPage({ tab, active, epoch }: {
     }
   }, [active])
 
+  const lastReset = useRef(resetSignal)
+  useEffect(() => {
+    if (resetSignal !== lastReset.current) {
+      lastReset.current = resetSignal
+      selected.setValue({})
+      basePath.current = tab.path
+      query.current = {}
+      void load(1, false)
+    }
+  }, [resetSignal])
+
   useEffect(() => {
     if (epoch !== lastEpoch.current) {
       lastEpoch.current = epoch
@@ -648,23 +659,6 @@ function ListPage({ tab, active, epoch }: {
             </HStack>
           </ScrollView>
         </HStack>)}
-      {filters.value.length ? <HStack spacing={8} alignment="center">
-        <Text font="footnote" foregroundStyle="secondaryLabel">已选：</Text>
-        <Text font="footnote" lineLimit={1}>
-          {filters.value.map(row => selected.value[row.name] ?? row.options[0].label).join(" · ")}
-        </Text>
-        <Spacer />
-        <Button buttonStyle="plain" action={() => {
-          selected.setValue({})
-          basePath.current = tab.path
-          query.current = {}
-          void load(1, false)
-        }}>
-          <Text font="footnote" padding={{ horizontal: 12, vertical: 5 }}
-            background="secondarySystemBackground"
-            clipShape={{ type: "rect", cornerRadius: 12 }}>重置</Text>
-        </Button>
-      </HStack> : null}
       <StateView loading={loading.value} error={error.value}
         empty={!items.value.length} onRetry={() => void load(1, false)} />
       {items.value.length ? <>
@@ -706,6 +700,17 @@ function HomePage({ active, epoch }: { active: boolean; epoch: number }) {
       void load()
     }
   }, [active])
+
+  const lastReset = useRef(resetSignal)
+  useEffect(() => {
+    if (resetSignal !== lastReset.current) {
+      lastReset.current = resetSignal
+      selected.setValue({})
+      basePath.current = tab.path
+      query.current = {}
+      void load(1, false)
+    }
+  }, [resetSignal])
 
   useEffect(() => {
     if (epoch !== lastEpoch.current) {
@@ -1138,6 +1143,7 @@ function RootView() {
   const selection = useObservable<TabKey>("home")
   const pressedTab = useObservable<TabKey | null>(null)
   const epoch = useObservable(0)
+  const resetSignal = useObservable(0)
   const notice = useObservable("")
 
   async function openSettings() {
@@ -1181,11 +1187,15 @@ function RootView() {
   return <NavigationStack>
     <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
       background="systemBackground" navigationContainerBackground="systemBackground"
-      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.12.0" : activeTab.title}
+      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.12.1" : activeTab.title}
       navigationBarTitleDisplayMode="inline"
       toolbar={{
         cancellationAction: <Button title="退出" action={() => dismiss()} />,
         primaryAction: <HStack spacing={16}>
+          {activeTab.key !== "home" ? <Button accessibilityLabel="重置筛选" buttonStyle="plain"
+            action={() => resetSignal.setValue(resetSignal.value + 1)}>
+            <Image systemName="arrow.counterclockwise" />
+          </Button> : null}
           <Button accessibilityLabel="站点域名" buttonStyle="plain"
             action={() => void openSettings()}>
             <Image systemName="gearshape" />
@@ -1209,7 +1219,7 @@ function RootView() {
         transition={fadeTransition()}>
         {activeTab.key === "home"
           ? <HomePage active epoch={epoch.value} />
-          : <ListPage key={activeTab.key} tab={activeTab} active epoch={epoch.value} />}
+          : <ListPage key={activeTab.key} tab={activeTab} active epoch={epoch.value} resetSignal={resetSignal.value} />}
       </VStack>
 
       <ZStack alignment="leading"
