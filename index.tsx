@@ -216,9 +216,14 @@ function ImagePlaceholder({ height, failed }: { height: number; failed?: boolean
     clipShape={{ type: "rect", cornerRadius: 8 }}>
     <Rectangle fill="secondarySystemBackground"
       frame={{ maxWidth: "infinity", height }} />
-    {failed
-      ? <Image systemName="photo" foregroundStyle="secondaryLabel" font="title3" />
-      : null}
+    <VStack spacing={4}>
+      {failed
+        ? <Image systemName="photo" foregroundStyle="secondaryLabel" font="title3" />
+        : <ProgressView />}
+      <Text font={10} foregroundStyle="secondaryLabel">
+        {failed ? "加载失败，点按重试" : "加载中"}
+      </Text>
+    </VStack>
   </ZStack>
 }
 
@@ -248,7 +253,18 @@ function RemoteImage({ url, height }: { url: string; height?: number }) {
     return () => { alive = false; clearTimeout(timer) }
   }, [url])
 
-  if (!image.value) return <ImagePlaceholder height={height ?? 240} failed={failed.value} />
+  if (!image.value && failed.value) {
+    return <Button buttonStyle="plain" action={() => {
+      failed.setValue(false)
+      void loadImage(url).then(loaded => {
+        if (loaded) image.setValue(loaded)
+        else failed.setValue(true)
+      })
+    }}>
+      <ImagePlaceholder height={height ?? 240} failed />
+    </Button>
+  }
+  if (!image.value) return <ImagePlaceholder height={height ?? 240} />
   if (height) {
     return <Image key={image.value.path} filePath={image.value.path} resizable scaleToFill
       frame={{ maxWidth: "infinity", height }}
@@ -308,6 +324,7 @@ function Grid({ items, cols, showKind, onOpen }: {
   return <LazyVGrid columns={columns} alignment="leading" spacing={10}>
     {items.map(item =>
       <Card key={`${item.kind}/${item.id}`} item={item} showKind={showKind} onOpen={onOpen} />)}
+    <Rectangle fill="clear" frame={{ height: 64 }} />
   </LazyVGrid>
 }
 
@@ -932,7 +949,7 @@ function RootView() {
   return <NavigationStack>
     <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
       background="systemBackground" navigationContainerBackground="systemBackground"
-      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.4.1" : activeTab.title}
+      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.4.2" : activeTab.title}
       navigationBarTitleDisplayMode="inline"
       toolbar={{
         cancellationAction: <Button title="退出" action={() => dismiss()} />,
@@ -957,6 +974,7 @@ function RootView() {
       }}>
       {notice.value ? <Text font="caption" foregroundStyle="secondaryLabel"
         padding={{ horizontal: 12, vertical: 6 }}>{notice.value}</Text> : null}
+      <ZStack alignment="bottom" frame={{ maxWidth: "infinity", maxHeight: "infinity" }}>
       <VStack key={activeTab.key} spacing={0}
         frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
         transition={fadeTransition()}>
@@ -966,8 +984,8 @@ function RootView() {
       </VStack>
 
       <ZStack alignment="leading"
-        frame={{ maxWidth: "infinity", height: 52 }}
-        padding={{ horizontal: 14, vertical: 4 }}
+        frame={{ width: barWidth.value > 0 ? barWidth.value : 360, height: 52 }}
+        padding={{ horizontal: 14, bottom: 10 }}
         background={<GeometryReader>{proxy => {
           const width = proxy.size.width
           if (width > 0 && Math.abs(width - barWidth.value) > 1) {
@@ -975,19 +993,21 @@ function RootView() {
           }
           return <Rectangle fill="clear" frame={{ width, height: 52 }} />
         }}</GeometryReader>}>
-        <HStack spacing={0} frame={{ maxWidth: "infinity", height: 44 }}
+        <HStack spacing={0}
+          frame={{ width: (barWidth.value > 0 ? barWidth.value : 360) - 28, height: 44 }}
           glassEffect="capsule">
           {TABS.map(tab => {
             const selected = selection.value === tab.key
             const pressed = pressedTab.value === tab.key
             return <Button key={tab.key} buttonStyle="plain"
-              frame={{ maxWidth: "infinity", height: 44 }}
+              frame={{ width: ((barWidth.value > 0 ? barWidth.value : 360) - 28) / TABS.length, height: 44 }}
               action={() => {
                 pressedTab.setValue(tab.key)
                 setTimeout(() => pressedTab.setValue(null), 220)
                 animate(() => selection.setValue(tab.key))
               }}>
-              <VStack spacing={1} frame={{ maxWidth: "infinity", height: 44 }}
+              <VStack spacing={1}
+                frame={{ width: ((barWidth.value > 0 ? barWidth.value : 360) - 28) / TABS.length, height: 44 }}
                 scaleEffect={pressed ? 0.88 : 1}
                 opacity={pressed ? 0.6 : 1}
                 animation={{ animation: easeOut(0.15), value: pressed }}>
@@ -1012,6 +1032,7 @@ function RootView() {
             animation: easeOut(0.28),
             value: TABS.findIndex(tab => tab.key === selection.value),
           }} /> : null}
+      </ZStack>
       </ZStack>
     </VStack>
   </NavigationStack>
