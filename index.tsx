@@ -822,7 +822,7 @@ function VideoBlock({ item, detail }: { item: Item; detail: Detail }) {
           }).data()
           const js = data.toRawString("utf-8") ?? data.toDecodedString("utf8") ?? ""
           const playUrl = parsePlayUrl(js)
-          if (alive && playUrl) stream.setValue(`${BASE}${playUrl}`)
+          if (alive && playUrl) stream.setValue(`${BASE}${playUrl}#video.m3u8`)
           else if (alive) diag.setValue(`播放脚本已拿到（${js.length} 字节）但没解析到地址`)
         } catch (caught) {
           if (alive) diag.setValue(`播放脚本请求失败：${errorText(caught)}`)
@@ -838,8 +838,10 @@ function VideoBlock({ item, detail }: { item: Item; detail: Detail }) {
   }, [stream.value])
 
   if (stream.value && player) {
-    return <VideoPlayer player={player} frame={{ maxWidth: "infinity", height: 220 }}
-      background="black" clipShape={{ type: "rect", cornerRadius: 10 }} />
+    return <ZStack frame={{ maxWidth: "infinity", height: 220 }} background="black"
+      clipShape={{ type: "rect", cornerRadius: 10 }}>
+      <VideoPlayer player={player} frame={{ height: 220 }} />
+    </ZStack>
   }
   return <Button buttonStyle="plain" action={() => {
     const safari = (globalThis as { Safari?: { present(url: string): Promise<void> } }).Safari
@@ -1437,7 +1439,7 @@ function RootView() {
   return <NavigationStack>
     <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
       background="systemBackground" navigationContainerBackground="systemBackground"
-      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.19.3" : activeTab.title}
+      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.19.4" : activeTab.title}
       navigationBarTitleDisplayMode="inline"
       toolbar={{
         cancellationAction: <Button title="退出" action={() => dismiss()} />,
