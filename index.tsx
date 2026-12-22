@@ -1041,7 +1041,7 @@ function RootView() {
   return <NavigationStack>
     <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
       background="systemBackground" navigationContainerBackground="systemBackground"
-      navigationTitle={activeTab.key === "home" ? `禁漫天堂 1.7.2 ${(globalThis as { __18mhNative?: string }).__18mhNative ?? ""}` : activeTab.title}
+      navigationTitle={activeTab.key === "home" ? `禁漫天堂 1.7.3 ${(globalThis as { __18mhNative?: string }).__18mhNative ?? ""}` : activeTab.title}
       navigationBarTitleDisplayMode="inline"
       toolbar={{
         cancellationAction: <Button title="退出" action={() => dismiss()} />,

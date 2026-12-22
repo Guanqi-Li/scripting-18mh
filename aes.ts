@@ -208,9 +208,12 @@ export async function decodeSiteImageNative(url: string, bytes: Uint8Array): Pro
     const out = new Uint8Array(head.length + tail.length)
     out.set(head)
     out.set(tail, head.length)
+    if (!isPlainImage(out)) {
+      ;(globalThis as { __18mhNative?: string }).__18mhNative = "原生结果无效"
+      return null
+    }
     ;(globalThis as { __18mhNative?: string }).__18mhNative = "原生"
-    if (isBnc) return out
-    return isPlainImage(out) ? out : bytes
+    return out
   } catch (error) {
     ;(globalThis as { __18mhNative?: string }).__18mhNative =
       `JS:${error instanceof Error ? error.message : String(error)}`
