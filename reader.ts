@@ -226,7 +226,7 @@ function syncBars(){
 }
 // 滚动：章尾自动接下一章 + 更新当前章
 var ticking=false;
-function hideBars(){if(bars){bars=false;$('top').classList.add('hide');$('bottom').classList.add('hide')}}
+function hideBars(){if(bars){bars=false;$('top').classList.add('hide');$('bottom').classList.add('hide');bridge('bars',{on:false})}}
 window.addEventListener('scroll',function(){hideBars();
  if(ticking)return;ticking=true;
  requestAnimationFrame(function(){ticking=false;
@@ -255,7 +255,8 @@ document.addEventListener('pointerup',function(e){
  }
  bars=!bars;
  $('top').classList.toggle('hide',!bars);
- $('bottom').classList.toggle('hide',!bars)});
+ $('bottom').classList.toggle('hide',!bars);
+ bridge('bars',{on:bars})});
 // 左边缘右滑返回目录：页面跟随手指，松手决定去留
 var edge=null;
 document.addEventListener('pointerdown',function(e){

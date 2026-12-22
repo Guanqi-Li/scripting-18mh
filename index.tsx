@@ -1024,12 +1024,13 @@ function ReaderView(props: {
   return <WebReaderView {...props} />
 }
 
-function WebReaderView({ item, chapters, chapter, onBack }: {
+function WebReaderView({ item, chapters, chapter, onBack, onBars }: {
   item: Item
   chapters: Chapter[]
   chapter: Chapter
   onChapter: (chapter: Chapter) => void
   onBack: () => void
+  onBars?: (on: boolean) => void
 }) {
   const controller = useMemo(() => new (globalThis as {
     WebViewController: new () => WebController
@@ -1038,7 +1039,7 @@ function WebReaderView({ item, chapters, chapter, onBack }: {
     let alive = true
     void (async () => {
       await controller.addScriptMessageHandler("reader", async (raw: unknown) => {
-        const msg = raw as { id?: string; op?: string; n?: number }
+        const msg = raw as { id?: string; op?: string; n?: number; on?: boolean }
         let result: unknown = { ok: true }
         try {
           if (msg.op === "chapter") {
@@ -1051,6 +1052,8 @@ function WebReaderView({ item, chapters, chapter, onBack }: {
           } else if (msg.op === "progress") {
             const target = chapters.find(entry => entry.n === msg.n)
             if (target) saveProgress(item, target)
+          } else if (msg.op === "bars") {
+            onBars?.(!!msg.on)
           } else if (msg.op === "close") {
             onBack()
           }
@@ -1121,6 +1124,7 @@ function DetailView({ initial }: { initial: Item }) {
   const pressedChapter = useObservable<string | null>(null)
   const epId = useObservable<string | null>(null)
   const epBusy = useObservable(false)
+  const readerBars = useObservable(true)
 
   // 切集只换播放地址，不重载整个详情页，标题保持第一集的
   async function switchEpisode(ep: { n: number; id: string; path: string }) {
@@ -1186,6 +1190,7 @@ function DetailView({ initial }: { initial: Item }) {
               navigationTitle={chapter.value!.label}
               navigationBarTitleDisplayMode="inline"
               toolbarVisibility={{ visibility: "hidden", bars: ["navigationBar"] }}
+              navigationBarBackButtonHidden={!readerBars.value}
               statusBarHidden
               persistentSystemOverlays="hidden"
               ignoresSafeArea>
@@ -1194,7 +1199,8 @@ function DetailView({ initial }: { initial: Item }) {
                 onChapter={next => {
                   animate(() => chapter.setValue(next))
                 }}
-                onBack={() => animate(() => chapter.setValue(null))} />
+                onBack={() => animate(() => chapter.setValue(null))}
+                onBars={on => readerBars.setValue(on)} />
             </VStack>
           : <Text>加载中…</Text>,
       }}>
@@ -1510,7 +1516,7 @@ function RootView() {
 
   async function openSettings() {
     const choice = await Dialog.actionSheet({
-      title: "设置 · 版本 1.25.0",
+      title: "设置 · 版本 1.25.1",
       actions: [
         { label: "修改站点域名" },
         { label: "清理图片缓存", destructive: true },
