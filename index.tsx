@@ -500,6 +500,7 @@ const tagCache = new Map<string, ReturnType<typeof parseTagGroups>>()
 function TagPickerView({ kind, title, onPick }: {
   kind: string; title: string; onPick: (label: string, href: string) => void
 }) {
+  const dismiss = Navigation.useDismiss()
   const groups = useObservable<ReturnType<typeof parseTagGroups>>(tagCache.get(kind) ?? [])
   const loading = useObservable(false)
   useEffect(() => {
@@ -1176,7 +1177,7 @@ function RootView() {
   return <NavigationStack>
     <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
       background="systemBackground" navigationContainerBackground="systemBackground"
-      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.12.4" : activeTab.title}
+      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.12.5" : activeTab.title}
       navigationBarTitleDisplayMode="inline"
       toolbar={{
         cancellationAction: <Button title="退出" action={() => dismiss()} />,
