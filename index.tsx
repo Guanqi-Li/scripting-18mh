@@ -546,12 +546,6 @@ function ListPage({ tab, active, epoch }: {
     if (active && !started.current) {
       started.current = true
       void load(1, false)
-    } else if (active) {
-      // 筛选先用缓存显示，后台拉最新覆盖，网页更新了能跟上。
-      void fetchHtml(tab.path).then(html => {
-        const fresh = parseFilters(html)
-        if (fresh.length) filters.setValue(fresh)
-      }).catch(() => {})
     }
   }, [active])
 
@@ -1106,7 +1100,7 @@ function RootView() {
   return <NavigationStack>
     <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
       background="systemBackground" navigationContainerBackground="systemBackground"
-      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.11.2" : activeTab.title}
+      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.11.3" : activeTab.title}
       navigationBarTitleDisplayMode="inline"
       toolbar={{
         cancellationAction: <Button title="退出" action={() => dismiss()} />,
