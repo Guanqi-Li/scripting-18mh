@@ -254,6 +254,13 @@ document.addEventListener('pointerup',function(e){
  bars=!bars;
  $('top').classList.toggle('hide',!bars);
  $('bottom').classList.toggle('hide',!bars)});
+// 左边缘右滑返回目录
+var edge=null;
+document.addEventListener('pointerdown',function(e){
+ edge=e.clientX<24?{x:e.clientX,y:e.clientY}:null});
+document.addEventListener('pointermove',function(e){
+ if(edge&&e.clientX-edge.x>70&&Math.abs(e.clientY-edge.y)<60){edge=null;bridge('close')}});
+document.addEventListener('pointerup',function(){edge=null});
 // 按钮
 $('back').onclick=function(){bridge('close')};
 $('prev').onclick=function(){requestChapter(cur-1,false)};

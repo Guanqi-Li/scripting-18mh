@@ -1178,6 +1178,7 @@ function DetailView({ initial }: { initial: Item }) {
       navigationTitle={isReader ? chapter.value!.label : KIND_LABEL[current.kind]}
       navigationBarTitleDisplayMode="inline"
       toolbarVisibility={{ visibility: isReader ? "hidden" : "visible", bars: ["navigationBar"] }}
+      navigationBarBackButtonHidden={isReader}
       statusBarHidden={isReader}
       persistentSystemOverlays={isReader ? "hidden" : "visible"}
       ignoresSafeArea={isReader}
@@ -1505,7 +1506,7 @@ function RootView() {
 
   async function openSettings() {
     const choice = await Dialog.actionSheet({
-      title: "设置 · 版本 1.24.2",
+      title: "设置 · 版本 1.24.3",
       actions: [
         { label: "修改站点域名" },
         { label: "清理图片缓存", destructive: true },
