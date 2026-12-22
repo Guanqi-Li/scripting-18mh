@@ -8,6 +8,10 @@ import {
 // 文档示例里 Animation / Transition / withAnimation / AVPlayer 都是运行时全局，
 // 不从 scripting 导入（导入得到 undefined，渲染时调用就会白屏）。
 type Anim = unknown
+type ThumbImage = {
+  width: number; height: number
+  preparingThumbnail?(size: { width: number; height: number }): ThumbImage | null
+}
 const runtime = globalThis as {
   Animation?: { easeOut(duration?: number): Anim }
   Transition?: { opacity(): unknown; move(edge: string): { combined(other: unknown): unknown } }
@@ -16,8 +20,9 @@ const runtime = globalThis as {
     setSource(url: string): boolean
     dispose(): void
   }
-  UIImage?: { fromData(data: unknown): { width: number; height: number } | null; fromFile?(path: string): { width: number; height: number } | null }
-  Data?: { fromUint8Array(bytes: Uint8Array): unknown }
+  UIImage?: { fromData(data: unknown): { width: number; height: number } | null; fromFile?(path: string): ThumbImage | null }
+  Data?: { fromUint8Array(bytes: Uint8Array): unknown; fromJPEG?(image: ThumbImage, quality?: number): { toUint8Array(): Uint8Array | null } | null }
+  Device?: { screen: { width: number } }
   Thread?: { runInBackground<T>(execute: () => T | Promise<T>): Promise<T> }
   FileManager?: {
     documentsDirectory: string
@@ -184,6 +189,31 @@ async function decryptImage(url: string, bytes: Uint8Array): Promise<Uint8Array>
   }
 }
 
+function thumbPath(url: string): string | null {
+  const base = cacheBase(url)
+  return base ? `${base}.thumb.jpg` : null
+}
+async function ensureThumb(url: string, plainPath: string): Promise<string> {
+  const thumb = thumbPath(url)
+  if (!thumb || !runtime.FileManager) return plainPath
+  try {
+    if (runtime.FileManager.existsSync?.(thumb)) return thumb
+    const image = runtime.UIImage?.fromFile?.(plainPath)
+    if (!image?.preparingThumbnail) return plainPath
+    const longest = Math.max(image.width, image.height)
+    if (longest <= 360) return plainPath
+    const k = 360 / longest
+    const small = image.preparingThumbnail({
+      width: Math.round(image.width * k), height: Math.round(image.height * k),
+    })
+    const data = small ? runtime.Data?.fromJPEG?.(small, 0.8) : null
+    const bytes = data?.toUint8Array()
+    if (!bytes) return plainPath
+    await runtime.FileManager.writeAsBytes(thumb, bytes)
+    return thumb
+  } catch { return plainPath }
+}
+
 async function loadImage(url: string, needSize = false): Promise<LoadedImage | null> {
   const cached = imageCache.get(url)
   if (cached && (!needSize || cached.width > 0)) return cached
@@ -194,14 +224,15 @@ async function loadImage(url: string, needSize = false): Promise<LoadedImage | n
   }
   const onDisk = cachedFilePath(url)
   if (onDisk) {
-    const loaded = loadedFromPath(onDisk, needSize)
+    const displayPath = needSize ? onDisk : await ensureThumb(url, onDisk)
+    const loaded = loadedFromPath(displayPath, needSize)
     imageCache.set(url, loaded)
     return loaded
   }
   const inflight = imageInflight.get(url)
   if (inflight) return inflight
   const task = (async () => {
-    if (imageActive >= 10) await new Promise<void>(resolve => imageWaiters.push(resolve))
+    if (imageActive >= 6) await new Promise<void>(resolve => imageWaiters.push(resolve))
     imageActive++
     try {
       const response = await fetch(url, {
@@ -221,7 +252,8 @@ async function loadImage(url: string, needSize = false): Promise<LoadedImage | n
       await ensureCacheDir()
       await runtime.FileManager.writeAsBytes(path, plain)
       diskMiss.delete(url)
-      const loaded = loadedFromPath(path, needSize)
+      const displayPath = needSize ? path : await ensureThumb(url, path)
+      const loaded = loadedFromPath(displayPath, needSize)
       imageCache.set(url, loaded)
       return loaded
     } catch {
@@ -343,23 +375,15 @@ function Card({ item, showKind, onOpen }: {
 function Grid({ items, cols, showKind, onOpen }: {
   items: Item[]; cols: number; showKind?: boolean; onOpen: (item: Item) => void
 }) {
-  // 手工分行，不用 LazyVGrid（它在 ScrollView 里列宽约束不可靠，卡片会被撑成整屏宽）。
-  const rows: Item[][] = []
-  for (let i = 0; i < items.length; i += cols) rows.push(items.slice(i, i + cols))
-  return <VStack spacing={10}>
-    {rows.map((row, rowIndex) =>
-      <HStack key={rowIndex} alignment="top" spacing={10}>
-        {row.map(item =>
-          <Card key={`${item.kind}/${item.id}`} item={item} showKind={showKind}
-            onOpen={onOpen} />)}
-        {row.length < cols
-          ? Array.from({ length: cols - row.length }).map((_, i) =>
-            <Rectangle key={`fill-${i}`} fill="clear"
-              frame={{ maxWidth: "infinity", height: 1 }} />)
-          : null}
-      </HStack>)}
-    <Rectangle fill="clear" frame={{ height: 64 }} />
-  </VStack>
+  // 列定义 flexible 裸写不带 min/max（参考 JavBus，带 min/max 时卡片撑成整屏宽）。
+  const columns = Array.from({ length: cols }, () => ({
+    size: { type: "flexible" as const }, spacing: 10,
+  }))
+  return <LazyVGrid columns={columns} alignment="leading" spacing={10}>
+    {items.map(item =>
+      <Card key={`${item.kind}/${item.id}`} item={item} showKind={showKind}
+        onOpen={onOpen} />)}
+  </LazyVGrid>
 }
 
 function StateView({ loading, error, empty, onRetry }: {
@@ -934,11 +958,14 @@ function SearchView() {
   </NavigationStack>
 }
 
+function screenWidth(): number {
+  try { return runtime.Device?.screen.width ?? 390 } catch { return 390 }
+}
+
 function RootView() {
   const dismiss = Navigation.useDismiss()
   const selection = useObservable<TabKey>("home")
   const pressedTab = useObservable<TabKey | null>(null)
-  const barWidth = useObservable(0)
   const epoch = useObservable(0)
   const notice = useObservable("")
 
@@ -983,7 +1010,7 @@ function RootView() {
   return <NavigationStack>
     <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
       background="systemBackground" navigationContainerBackground="systemBackground"
-      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.4.5" : activeTab.title}
+      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.5.0" : activeTab.title}
       navigationBarTitleDisplayMode="inline"
       toolbar={{
         cancellationAction: <Button title="退出" action={() => dismiss()} />,
@@ -1017,30 +1044,24 @@ function RootView() {
       </VStack>
 
       <ZStack alignment="leading"
-        frame={{ width: barWidth.value > 0 ? barWidth.value : 360, height: 52 }}
+        frame={{ width: screenWidth(), height: 52 }}
         padding={{ horizontal: 14, bottom: 10 }}
-        background={<GeometryReader>{proxy => {
-          const width = proxy.size.width
-          if (width > 0 && Math.abs(width - barWidth.value) > 1) {
-            setTimeout(() => barWidth.setValue(width), 0)
-          }
-          return <Rectangle fill="clear" frame={{ width, height: 52 }} />
-        }}</GeometryReader>}>
+>
         <HStack spacing={0}
-          frame={{ width: (barWidth.value > 0 ? barWidth.value : 360) - 28, height: 44 }}
+          frame={{ width: (screenWidth()) - 28, height: 44 }}
           glassEffect="capsule">
           {TABS.map(tab => {
             const selected = selection.value === tab.key
             const pressed = pressedTab.value === tab.key
             return <Button key={tab.key} buttonStyle="plain"
-              frame={{ width: ((barWidth.value > 0 ? barWidth.value : 360) - 28) / TABS.length, height: 44 }}
+              frame={{ width: ((screenWidth()) - 28) / TABS.length, height: 44 }}
               action={() => {
                 pressedTab.setValue(tab.key)
                 setTimeout(() => pressedTab.setValue(null), 220)
                 animate(() => selection.setValue(tab.key))
               }}>
               <VStack spacing={1}
-                frame={{ width: ((barWidth.value > 0 ? barWidth.value : 360) - 28) / TABS.length, height: 44 }}
+                frame={{ width: ((screenWidth()) - 28) / TABS.length, height: 44 }}
                 scaleEffect={pressed ? 0.88 : 1}
                 opacity={pressed ? 0.6 : 1}
                 animation={{ animation: easeOut(0.15), value: pressed }}>
@@ -1053,12 +1074,12 @@ function RootView() {
             </Button>
           })}
         </HStack>
-        {barWidth.value > 0 ? <Rectangle fill={ACCENT} opacity={0.16}
-          frame={{ width: (barWidth.value - 28) / TABS.length - 8, height: 36 }}
+        {<Rectangle fill={ACCENT} opacity={0.16}
+          frame={{ width: (screenWidth() - 28) / TABS.length - 8, height: 36 }}
           clipShape="capsule"
           offset={{
             x: Math.max(0, TABS.findIndex(tab => tab.key === selection.value))
-              * ((barWidth.value - 28) / TABS.length) + 4,
+              * ((screenWidth() - 28) / TABS.length) + 4,
             y: 0,
           }}
           animation={{
