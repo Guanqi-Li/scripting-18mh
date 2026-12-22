@@ -602,7 +602,12 @@ function ListPage({ tab, active, epoch, resetSignal }: {
   useEffect(() => {
     if (epoch !== lastEpoch.current) {
       lastEpoch.current = epoch
-      if (started.current) void load(1, false)
+      const fresh = pageCache.get(tab.key)
+      if (fresh?.basePath) basePath.current = fresh.basePath
+      if (fresh?.selected) selected.setValue(fresh.selected)
+      if (fresh?.query) query.current = fresh.query
+      started.current = true
+      void load(1, false)
     }
   }, [epoch])
 
@@ -922,9 +927,11 @@ function DetailView({ initial }: { initial: Item }) {
                         dismiss()
                         setTimeout(() => tagJumpHandler?.(current.kind, tag), 350)
                       }}>
-                        <Text font="footnote" padding={{ horizontal: 14, vertical: 7 }}
-                          background="secondarySystemBackground"
-                          clipShape="capsule">{`◇ ${tag}`}</Text>
+                        <HStack spacing={4} padding={{ horizontal: 14, vertical: 7 }}
+                          background="secondarySystemBackground" clipShape="capsule">
+                          <Image systemName="tag" font="caption" foregroundStyle="secondaryLabel" />
+                          <Text font="footnote">{tag}</Text>
+                        </HStack>
                       </Button>)}
                   </HStack>
                 </ScrollView> : null}
@@ -1193,7 +1200,7 @@ function RootView() {
   return <NavigationStack>
     <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
       background="systemBackground" navigationContainerBackground="systemBackground"
-      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.15.0" : activeTab.title}
+      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.15.1" : activeTab.title}
       navigationBarTitleDisplayMode="inline"
       toolbar={{
         cancellationAction: <Button title="退出" action={() => dismiss()} />,
