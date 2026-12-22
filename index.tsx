@@ -149,6 +149,17 @@ function RemoteImage({ url, height }: { url: string; height?: number }) {
     return () => { alive = false }
   }, [url])
 
+  if (!image.value && failed.value && height) {
+    // 下载转 UIImage 失败时，最后试一次直连；再失败点占位图能看到地址方便排查。
+    return <Button buttonStyle="plain" action={() => {
+      void Dialog.alert({ title: "图片地址", message: url, buttonLabel: "好" })
+    }}>
+      <Image imageUrl={url} resizable scaleToFill
+        frame={{ maxWidth: "infinity", height }}
+        clipShape={{ type: "rect", cornerRadius: 8 }}
+        placeholder={<ImagePlaceholder height={height} failed />} />
+    </Button>
+  }
   if (!image.value) return <ImagePlaceholder height={height ?? 240} failed={failed.value} />
   if (height) {
     return <Image image={image.value} resizable scaleToFill
@@ -192,7 +203,7 @@ function Card({ item, showKind, onOpen }: {
       opacity={pressed.value ? 0.75 : 1}
       animation={{ animation: easeOut(0.15), value: pressed.value }}>
       <Cover item={item} height={coverHeight(item.kind)} />
-      <Text font="footnote" lineLimit={2} foregroundStyle="primary"
+      <Text font="footnote" lineLimit={1} foregroundStyle="primary"
         frame={{ maxWidth: "infinity", alignment: "leading" }}>{item.title}</Text>
       {meta ? <Text font="caption" lineLimit={1} foregroundStyle="secondaryLabel"
         frame={{ maxWidth: "infinity", alignment: "leading" }}>{meta}</Text> : null}
@@ -816,7 +827,7 @@ function RootView() {
   return <NavigationStack>
     <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
       background="systemBackground" navigationContainerBackground="systemBackground"
-      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.1.1" : activeTab.title}
+      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.1.2" : activeTab.title}
       navigationBarTitleDisplayMode="inline"
       toolbar={{
         cancellationAction: <Button title="退出" action={() => dismiss()} />,

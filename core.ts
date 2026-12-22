@@ -79,11 +79,19 @@ function isJunkImage(url: string): boolean {
 function imageFromChunk(chunk: string, base: string): { cover: string; alt: string } {
   const tags = chunk.match(/<img\b[^>]*>/gi) ?? []
   for (const tag of tags) {
-    const candidates = ["data-src", "data-original", "data-lazy-src", "src"]
-      .map(name => attr(tag, name))
-      .filter(Boolean)
-    const cover = candidates.find(url => !isJunkImage(url))
+    // 真实地址可能藏在任意 data-* 属性里（站点懒加载后转 blob），
+    // 所以扫 img 的全部属性值，挑第一个像图片地址且不是占位图的。
+    const values = [...tag.matchAll(/[\w-]+\s*=\s*["']([^"']*)["']/g)]
+      .map(match => decodeEntities(match[1]).trim())
+    const cover = values.find(url =>
+      !isJunkImage(url) &&
+      (/^https?:\/\//i.test(url) || url.startsWith("//") || url.startsWith("/")) &&
+      /\.(jpe?g|png|webp|gif|avif)(\?|$)/i.test(url))
     if (cover) return { cover: absolute(cover, base), alt: attr(tag, "alt") }
+  }
+  const styled = chunk.match(/url\(\s*["']?([^"')]+)["']?\s*\)/i)
+  if (styled && !isJunkImage(styled[1])) {
+    return { cover: absolute(styled[1], base), alt: "" }
   }
   return { cover: "", alt: "" }
 }
