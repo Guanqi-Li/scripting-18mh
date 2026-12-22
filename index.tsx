@@ -563,11 +563,10 @@ function LoadMore({ loading, hasMore, onLoad }: {
 let tagJumpHandler: ((kind: string, label: string) => void) | null = null
 let pendingTag: { kind: string; label: string } | null = null
 
-async function openDetail(item: Item) {
-  await Navigation.present({
-    element: <DetailView initial={item} />,
-    modalPresentationStyle: "fullScreen",
-  })
+let openDetailHandler: ((item: Item) => void) | null = null
+let closeDetailHandler: (() => void) | null = null
+function openDetail(item: Item) {
+  openDetailHandler?.(item)
 }
 
 const tagCache = new Map<string, ReturnType<typeof parseTagGroups>>()
@@ -1174,8 +1173,7 @@ function DetailView({ initial }: { initial: Item }) {
     size: { type: "flexible" as const, min: 0, max: "infinity" as const },
   }))
 
-  return <NavigationStack>
-    <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
+  return <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
       background="systemBackground" navigationContainerBackground="systemBackground"
       navigationTitle={isReader ? chapter.value!.label : KIND_LABEL[current.kind]}
       navigationBarTitleDisplayMode="inline"
@@ -1183,17 +1181,11 @@ function DetailView({ initial }: { initial: Item }) {
       statusBarHidden={isReader}
       persistentSystemOverlays={isReader ? "hidden" : "visible"}
       ignoresSafeArea={isReader}
-      toolbar={{
+      toolbar={isReader ? {
         cancellationAction: <Button
-          title={isReader ? "返回目录" : "关闭"}
-          action={() => {
-            if (isReader) {
-              animate(() => chapter.setValue(null))
-            } else {
-              dismiss()
-            }
-          }} />,
-      }}>
+          title="返回目录"
+          action={() => animate(() => chapter.setValue(null))} />,
+      } : {}}>
       {isReader && data
         ? <ReaderView key={chapter.value!.path} item={current} chapters={chapters}
             chapter={chapter.value!}
@@ -1272,7 +1264,7 @@ function DetailView({ initial }: { initial: Item }) {
                   <HStack spacing={8}>
                     {data.tags.map(tag =>
                       <Button key={tag} buttonStyle="plain" action={() => {
-                        dismiss()
+                        closeDetailHandler?.()
                         setTimeout(() => tagJumpHandler?.(current.kind, tag), 350)
                       }}>
                         <HStack spacing={4} padding={{ horizontal: 14, vertical: 7 }}
@@ -1357,11 +1349,11 @@ function DetailView({ initial }: { initial: Item }) {
             </VStack>
           </ScrollView>}
     </VStack>
-  </NavigationStack>
 }
 
 function SearchView() {
   const dismiss = Navigation.useDismiss()
+  const searchDetail = useObservable<Item | null>(null)
   const [keyword, setKeyword] = useState("")
   const kind = useObservable<Kind | "all">("all")
   const items = useObservable<Item[]>([])
@@ -1424,6 +1416,13 @@ function SearchView() {
       frame={{ maxWidth: "infinity", maxHeight: "infinity", alignment: "top" }}
       background="systemBackground" navigationContainerBackground="systemBackground"
       navigationTitle="搜索" navigationBarTitleDisplayMode="inline"
+      navigationDestination={{
+        isPresented: searchDetail.value != null,
+        onChanged: (value: boolean) => { if (!value) searchDetail.setValue(null) },
+        content: searchDetail.value
+          ? <DetailView key={searchDetail.value.path} initial={searchDetail.value} />
+          : <Text>加载中…</Text>,
+      }}
       toolbar={{
         cancellationAction: <Button title="取消" action={() => dismiss()} />,
       }}>
@@ -1479,7 +1478,7 @@ function SearchView() {
             onRetry={() => void search(searched.value, kind.value, 1)} />
           {items.value.length ? <>
             <Grid items={items.value} cols={3} showKind settledY={settledY.value}
-              onOpen={item => void openDetail(item)} />
+              onOpen={item => searchDetail.setValue(item)} />
             <LoadMore loading={loading.value} hasMore={page.value < total.value}
               onLoad={() => void search(searched.value, kind.value, page.value + 1)} />
           </> : null}
@@ -1506,7 +1505,7 @@ function RootView() {
 
   async function openSettings() {
     const choice = await Dialog.actionSheet({
-      title: "设置 · 版本 1.23.5",
+      title: "设置 · 版本 1.24.0",
       actions: [
         { label: "修改站点域名" },
         { label: "清理图片缓存", destructive: true },
@@ -1540,16 +1539,12 @@ function RootView() {
     notice.setValue("域名已保存，正在重新加载")
   }
 
+  const detailItem = useObservable<Item | null>(null)
+  openDetailHandler = item => detailItem.setValue(item)
+  closeDetailHandler = () => detailItem.setValue(null)
   tagJumpHandler = (kind, label) => {
     pendingTag = { kind, label }
     pageCache.delete(kind)
-    const order: TabKey[] = ["home", "comic", "novel"]
-    if (order.includes(kind as TabKey)) {
-      tabIndex.setValue(order.indexOf(kind as TabKey))
-    } else {
-      moreKind.setValue(kind as TabKey)
-      tabIndex.setValue(3)
-    }
     selection.setValue(kind as TabKey)
     epoch.setValue(epoch.value + 1)
   }
@@ -1581,6 +1576,13 @@ function RootView() {
       background="systemBackground" navigationContainerBackground="systemBackground"
       navigationTitle={tab.key === "home" ? "禁漫天堂" : tab.title}
       navigationBarTitleDisplayMode="inline"
+      navigationDestination={{
+        isPresented: detailItem.value != null,
+        onChanged: (value: boolean) => { if (!value) detailItem.setValue(null) },
+        content: detailItem.value
+          ? <DetailView key={detailItem.value.path} initial={detailItem.value} />
+          : <Text>加载中…</Text>,
+      }}
       toolbar={toolbarFor(tab)}>
       <DecryptorHost /><DecryptorHost />
       {notice.value ? <Text font="caption" foregroundStyle="secondaryLabel"
