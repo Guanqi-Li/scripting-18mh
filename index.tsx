@@ -840,31 +840,35 @@ function VideoBlock({ item, detail }: { item: Item; detail: Detail }) {
     try { player?.dispose() } catch { /* already gone */ }
   }, [])
 
-  if (stream.value && player) {
+  if (player) {
     return <ZStack frame={{ maxWidth: "infinity", height: 220 }} background="black"
       clipShape={{ type: "rect", cornerRadius: 10 }}>
       <AVPlayerView player={player} pipStatus={pipStatus}
         renderingMode="controller" showsPlaybackControls
         frame={{ maxWidth: "infinity", height: 220 }} />
+      {stream.value ? null : resolving.value
+        ? <VStack spacing={8}>
+            <ProgressView />
+            <Text font="caption" foregroundStyle="rgba(255,255,255,0.75)">正在解析播放地址…</Text>
+          </VStack>
+        : <Button buttonStyle="plain" action={() => {
+            const safari = (globalThis as { Safari?: { present(url: string): Promise<void> } }).Safari
+            if (safari) void safari.present(`${BASE}${item.path}`)
+          }}>
+            <VStack spacing={8}>
+              <Image systemName="play.circle.fill" font="largeTitle" foregroundStyle="white" />
+              <Text foregroundStyle="white">在原站播放</Text>
+              <Text font="caption" foregroundStyle="rgba(255,255,255,0.75)">
+                {diag.value || "没探到直连流地址，点开用站内播放器看"}
+              </Text>
+            </VStack>
+          </Button>}
     </ZStack>
   }
-  return <Button buttonStyle="plain" action={() => {
-    const safari = (globalThis as { Safari?: { present(url: string): Promise<void> } }).Safari
-    if (safari) void safari.present(`${BASE}${item.path}`)
-  }}>
-    <VStack frame={{ maxWidth: "infinity", height: 220 }} background="black"
-      clipShape={{ type: "rect", cornerRadius: 10 }}>
-      <VStack spacing={8}>
-        {resolving.value ? <ProgressView /> : <>
-          <Image systemName="play.circle.fill" font="largeTitle" foregroundStyle="white" />
-          <Text foregroundStyle="white">在原站播放</Text>
-          <Text font="caption" foregroundStyle="rgba(255,255,255,0.75)">
-            {diag.value || "没探到直连流地址，点开用站内播放器看"}
-          </Text>
-        </>}
-      </VStack>
-    </VStack>
-  </Button>
+  return <VStack frame={{ maxWidth: "infinity", height: 220 }} background="black"
+    clipShape={{ type: "rect", cornerRadius: 10 }}>
+    <Text foregroundStyle="white">播放器不可用</Text>
+  </VStack>
 }
 
 const PROGRESS_KEY = "18mh.progress.v1"
@@ -1066,6 +1070,28 @@ function DetailView({ initial }: { initial: Item }) {
   const chapter = useObservable<Chapter | null>(null)
   const range = useObservable(0)
   const pressedChapter = useObservable<string | null>(null)
+  const epId = useObservable<string | null>(null)
+  const epBusy = useObservable(false)
+
+  // 切集只换播放地址，不重载整个详情页，标题保持第一集的
+  async function switchEpisode(ep: { n: number; id: string; path: string }) {
+    if (epBusy.value || !detail.value) return
+    epBusy.setValue(true)
+    try {
+      const target = { ...item.value, id: ep.id, path: ep.path }
+      const html = await fetchHtml(ep.path)
+      const parsed = parseDetail(html, BASE, target)
+      item.setValue(target)
+      epId.setValue(ep.id)
+      detail.setValue({
+        ...detail.value,
+        stream: parsed.stream,
+        playScript: parsed.playScript,
+        episodes: parsed.episodes.length ? parsed.episodes : detail.value.episodes,
+      })
+    } catch { /* keep current episode */ }
+    epBusy.setValue(false)
+  }
 
   async function load(target: Item) {
     if (loading.value) return
@@ -1168,16 +1194,11 @@ function DetailView({ initial }: { initial: Item }) {
                             {rowItems.map(ep =>
                               <Button key={ep.n} buttonStyle="plain"
                                 frame={{ maxWidth: "infinity" }}
-                                action={() => {
-                                  if (ep.id === current.id) return
-                                  const target = { ...current, id: ep.id, path: ep.path }
-                                  item.setValue(target)
-                                  void load(target)
-                                }}>
+                                action={() => { void switchEpisode(ep) }}>
                                 <Text font="footnote"
                                   frame={{ maxWidth: "infinity", height: 34, alignment: "center" }}
-                                  foregroundStyle={ep.id === current.id ? "white" : "primary"}
-                                  background={ep.id === current.id ? ACCENT : "systemBackground"}
+                                  foregroundStyle={(epId.value ?? (data.episodes.some(e => e.id === current.id) ? current.id : data.episodes[0]?.id)) === ep.id ? "white" : "primary"}
+                                  background={(epId.value ?? (data.episodes.some(e => e.id === current.id) ? current.id : data.episodes[0]?.id)) === ep.id ? ACCENT : "rgba(120,120,128,0.16)"}
                                   clipShape={{ type: "rect", cornerRadius: 17 }}>
                                   {`第${ep.n}集`}
                                 </Text>
@@ -1470,7 +1491,7 @@ function RootView() {
   return <NavigationStack>
     <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
       background="systemBackground" navigationContainerBackground="systemBackground"
-      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.20.2" : activeTab.title}
+      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.20.3" : activeTab.title}
       navigationBarTitleDisplayMode="inline"
       toolbar={{
         cancellationAction: <Button title="退出" action={() => dismiss()} />,
