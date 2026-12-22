@@ -2,6 +2,7 @@
 // 原生层通过 bridge 提供章节图片列表、保存进度、关闭页面。
 export function readerHtml(data: {
   title: string
+  kind: string
   chapters: { n: number; label: string }[]
   current: number
 }): string {
@@ -16,6 +17,8 @@ html,body{margin:0;padding:0;background:#fff;color:#222;font-family:-apple-syste
 .page .st{position:absolute;inset:0;display:flex;flex-direction:column;gap:10px;align-items:center;justify-content:center;color:#999;font-size:14px}
 .page.done{min-height:0;background:#fff}
 .page.done .st{display:none}
+.text{padding:calc(env(safe-area-inset-top) + 18px) 20px 8px;font-size:18px;line-height:1.9;white-space:pre-wrap;word-break:break-word}
+.text h2{font-size:20px;margin:0 0 14px}
 .spin{width:26px;height:26px;border:3px solid #ddd;border-top-color:#e93d82;border-radius:50%;animation:r .8s linear infinite}
 @keyframes r{to{transform:rotate(360deg)}}
 button{font:inherit;border:0;background:none;color:inherit}
@@ -119,8 +122,14 @@ function fail(wrap,msg){var st=wrap.querySelector('.st');
  var b=document.createElement('button');b.className='retry';b.textContent='重试';
  b.onclick=function(ev){ev.stopPropagation();loadPage(wrap)};st.appendChild(b)}
 // ---- 章节 ----
-function appendChapter(idx,urls){
+function appendChapter(idx,urls,text){
  var pages=$('pages');
+ if(DATA.kind==='novel'){
+  var div=document.createElement('div');div.className='text';div.dataset.chapter=idx;
+  var h=document.createElement('h2');h.textContent=chapters[idx].label;div.appendChild(h);
+  div.appendChild(document.createTextNode(text||''));
+  pages.appendChild(div);loadedTo=idx;updateTail();return;
+ }
  urls.forEach(function(url,i){
   var wrap=document.createElement('div');wrap.className='page';
   wrap.dataset.url=url;wrap.dataset.chapter=idx;
@@ -139,7 +148,7 @@ function requestChapter(idx,append){
  else $('tail').textContent='正在加载下一章…';
  return bridge('chapter',{n:chapters[idx].n}).then(function(res){
   loading=false;
-  if(res&&res.urls&&res.urls.length){appendChapter(idx,res.urls);
+  if(res&&((res.urls&&res.urls.length)||res.text)){appendChapter(idx,res.urls||[],res.text);
    if(!append){cur=idx;syncBars();bridge('progress',{n:chapters[idx].n})}}
   else{$('tail').textContent='章节加载失败';
    var b=document.createElement('button');b.className='retry';b.textContent='重试';
@@ -159,7 +168,7 @@ window.addEventListener('scroll',function(){
   if(!loading&&loadedTo<chapters.length-1&&y>document.body.scrollHeight-1400)
    requestChapter(loadedTo+1,true);
   var mid=window.scrollY+80,found=cur;
-  document.querySelectorAll('.page').forEach(function(p){
+  document.querySelectorAll('.page,.text').forEach(function(p){
    if(p.offsetTop<=mid)found=Number(p.dataset.chapter)});
   if(found!==cur){cur=found;syncBars();bridge('progress',{n:chapters[cur].n})}
  });
@@ -192,5 +201,33 @@ $('catBtn').onclick=function(){
 $('catClose').onclick=function(){$('catalog').classList.remove('open')};
 syncBars();
 requestChapter(cur,false);
+</script></body></html>`
+}
+
+// 隐藏解密器页面：原生把加密图片 base64 送进来，网页 JS 解密后 base64 返回。
+export function decryptorHtml(): string {
+  const page = readerHtml({ title: "", kind: "comic", chapters: [], current: 0 })
+  const aes = page.slice(page.indexOf("// ---- AES"), page.indexOf("// ---- 图片懒加载"))
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"></head><body><script>
+${aes}
+function b64ToBytes(b64){var bin=atob(b64);var b=new Uint8Array(bin.length);
+ for(var i=0;i<bin.length;i++)b[i]=bin.charCodeAt(i);return b}
+function bytesToB64(bytes){var s='';for(var i=0;i<bytes.length;i+=8192)
+ s+=String.fromCharCode.apply(null,bytes.subarray(i,i+8192));return btoa(s)}
+window.__decrypt=function(id,url,b64){
+ try{
+  var bytes=b64ToBytes(b64);
+  var blob=decodeImage(url,bytes.buffer);
+  blob.arrayBuffer().then(function(buf){
+   window.webkit.messageHandlers.decryptor.postMessage(
+    {id:id,data:bytesToB64(new Uint8Array(buf))});
+  },function(e){
+   window.webkit.messageHandlers.decryptor.postMessage({id:id,error:String(e)});
+  });
+ }catch(e){
+  window.webkit.messageHandlers.decryptor.postMessage({id:id,error:String(e&&e.message||e)});
+ }
+};
+window.webkit.messageHandlers.decryptor.postMessage({ready:true});
 </script></body></html>`
 }

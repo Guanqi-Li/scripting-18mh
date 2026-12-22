@@ -21,7 +21,7 @@ const runtime = globalThis as {
     dispose(): void
   }
   UIImage?: { fromData(data: unknown): { width: number; height: number } | null; fromFile?(path: string): ThumbImage | null }
-  Data?: { fromUint8Array(bytes: Uint8Array): unknown; fromJPEG?(image: ThumbImage, quality?: number): { toUint8Array(): Uint8Array | null } | null }
+  Data?: { fromUint8Array(bytes: Uint8Array): { toBase64String(): string }; fromBase64String?(b64: string): { toUint8Array(): Uint8Array | null } | null; fromJPEG?(image: ThumbImage, quality?: number): { toUint8Array(): Uint8Array | null } | null }
   Device?: { screen: { width: number } }
   Thread?: { runInBackground<T>(execute: () => T | Promise<T>): Promise<T> }
   FileManager?: {
@@ -53,7 +53,7 @@ import {
   parseTotalPages,
 } from "./core"
 import { decodeSiteImageAsync } from "./aes"
-import { readerHtml } from "./reader"
+import { decryptorHtml, readerHtml } from "./reader"
 
 const ACCENT = "#e93d82"
 const BASE_KEY = "18mh.base.v1"
@@ -180,9 +180,78 @@ async function clearImageCache(): Promise<void> {
   cacheDirReady = null
 }
 
+// 隐藏网页解密器：封面解密交给网页 JS（有 JIT），不占原生主线程。
+type WebController = {
+  addScriptMessageHandler(name: string, handler: (params: unknown) => unknown): Promise<void>
+  loadHTML(html: string, baseURL?: string): Promise<boolean>
+  evaluateJavaScript(js: string): Promise<unknown>
+  dispose(): void
+}
+let decryptor: WebController | null = null
+let decryptorReady = false
+let decryptSeq = 0
+const decryptPending = new Map<string, (plain: Uint8Array | null) => void>()
+function decryptViaWeb(url: string, bytes: Uint8Array): Promise<Uint8Array | null> {
+  if (!decryptor || !decryptorReady || !runtime.Data) return Promise.resolve(null)
+  const id = `d${++decryptSeq}`
+  return new Promise(resolve => {
+    const timer = setTimeout(() => { decryptPending.delete(id); resolve(null) }, 8000)
+    decryptPending.set(id, plain => { clearTimeout(timer); resolve(plain) })
+    try {
+      const b64 = runtime.Data!.fromUint8Array(bytes).toBase64String()
+      void decryptor!.evaluateJavaScript(
+        `window.__decrypt(${JSON.stringify(id)}, ${JSON.stringify(url)}, ${JSON.stringify(b64)}); return true`)
+        .catch(() => { decryptPending.delete(id); clearTimeout(timer); resolve(null) })
+    } catch {
+      decryptPending.delete(id); clearTimeout(timer); resolve(null)
+    }
+  })
+}
+function DecryptorHost() {
+  const controller = useMemo(() => {
+    try {
+      return new (globalThis as { WebViewController: new () => WebController }).WebViewController()
+    } catch { return null }
+  }, [])
+  useEffect(() => {
+    if (!controller) return
+    decryptor = controller
+    void (async () => {
+      await controller.addScriptMessageHandler("decryptor", (raw: unknown) => {
+        const msg = raw as { id?: string; data?: string; error?: string; ready?: boolean }
+        if (msg.ready) { decryptorReady = true; return true }
+        if (msg.id) {
+          const resolve = decryptPending.get(msg.id)
+          decryptPending.delete(msg.id)
+          if (resolve) {
+            let plain: Uint8Array | null = null
+            if (msg.data && runtime.Data?.fromBase64String) {
+              try { plain = runtime.Data.fromBase64String(msg.data)?.toUint8Array() ?? null }
+              catch { plain = null }
+            }
+            resolve(plain)
+          }
+        }
+        return true
+      })
+      await controller.loadHTML(decryptorHtml())
+    })()
+    return () => {
+      decryptorReady = false
+      if (decryptor === controller) decryptor = null
+      try { controller.dispose() } catch { /* ignore */ }
+    }
+  }, [])
+  if (!controller) return null
+  return <WebView controller={controller} opacity={0}
+    frame={{ width: 1, height: 1 }} />
+}
+
 let decryptActive = 0
 const decryptWaiters: (() => void)[] = []
 async function decryptImage(url: string, bytes: Uint8Array): Promise<Uint8Array> {
+  const viaWeb = await decryptViaWeb(url, bytes)
+  if (viaWeb) return viaWeb
   if (decryptActive >= 1) await new Promise<void>(resolve => decryptWaiters.push(resolve))
   decryptActive++
   try {
@@ -861,25 +930,20 @@ function ReaderView(props: {
   chapters: Chapter[]
   chapter: Chapter
   onChapter: (chapter: Chapter) => void
+  onBack: () => void
 }) {
-  if (props.item.kind === "novel") return <NovelReaderView {...props} />
   return <WebReaderView {...props} />
 }
 
-function WebReaderView({ item, chapters, chapter }: {
+function WebReaderView({ item, chapters, chapter, onBack }: {
   item: Item
   chapters: Chapter[]
   chapter: Chapter
   onChapter: (chapter: Chapter) => void
+  onBack: () => void
 }) {
-  const dismiss = Navigation.useDismiss()
   const controller = useMemo(() => new (globalThis as {
-    WebViewController: new () => {
-      addScriptMessageHandler(name: string, handler: (params: unknown) => unknown): Promise<void>
-      loadHTML(html: string, baseURL?: string): Promise<boolean>
-      evaluateJavaScript(js: string): Promise<unknown>
-      dispose(): void
-    }
+    WebViewController: new () => WebController
   }).WebViewController(), [])
   useEffect(() => {
     let alive = true
@@ -892,12 +956,14 @@ function WebReaderView({ item, chapters, chapter }: {
             const target = chapters.find(entry => entry.n === msg.n)
             if (!target) throw new Error("章节不存在")
             const html = await fetchHtml(target.path)
-            result = { urls: parseComicImages(html, BASE) }
+            result = item.kind === "novel"
+              ? { text: parseNovelText(html) }
+              : { urls: parseComicImages(html, BASE) }
           } else if (msg.op === "progress") {
             const target = chapters.find(entry => entry.n === msg.n)
             if (target) saveProgress(item, target)
           } else if (msg.op === "close") {
-            dismiss()
+            onBack()
           }
         } catch (caught) {
           result = { error: errorText(caught) }
@@ -913,6 +979,7 @@ function WebReaderView({ item, chapters, chapter }: {
       const current = Math.max(0, chapters.findIndex(entry => entry.n === chapter.n))
       await controller.loadHTML(readerHtml({
         title: item.title,
+        kind: item.kind,
         chapters: chapters.map(entry => ({ n: entry.n, label: entry.label })),
         current,
       }), BASE)
@@ -1000,6 +1067,10 @@ function DetailView({ initial }: { initial: Item }) {
       background="systemBackground" navigationContainerBackground="systemBackground"
       navigationTitle={isReader ? chapter.value!.label : KIND_LABEL[current.kind]}
       navigationBarTitleDisplayMode="inline"
+      toolbarVisibility={{ visibility: isReader ? "hidden" : "visible", bars: ["navigationBar"] }}
+      statusBarHidden={isReader}
+      persistentSystemOverlays={isReader ? "hidden" : "visible"}
+      ignoresSafeArea={isReader}
       toolbar={{
         cancellationAction: <Button
           title={isReader ? "返回目录" : "关闭"}
@@ -1016,7 +1087,8 @@ function DetailView({ initial }: { initial: Item }) {
             chapter={chapter.value!}
             onChapter={next => {
               animate(() => chapter.setValue(next))
-            }} />
+            }}
+            onBack={() => animate(() => chapter.setValue(null))} />
         : <ScrollView frame={{ maxWidth: "infinity", maxHeight: "infinity" }}>
             <VStack alignment="leading" spacing={14} padding={14}>
               <StateView loading={loading.value} error={error.value} empty={!data}
@@ -1336,7 +1408,7 @@ function RootView() {
   return <NavigationStack>
     <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
       background="systemBackground" navigationContainerBackground="systemBackground"
-      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.17.0" : activeTab.title}
+      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.18.0" : activeTab.title}
       navigationBarTitleDisplayMode="inline"
       toolbar={{
         cancellationAction: <Button title="退出" action={() => dismiss()} />,
@@ -1372,6 +1444,7 @@ function RootView() {
           </Button>
         </HStack>,
       }}>
+      <DecryptorHost />
       {notice.value ? <Text font="caption" foregroundStyle="secondaryLabel"
         padding={{ horizontal: 12, vertical: 6 }}>{notice.value}</Text> : null}
       <ZStack alignment="bottom"
