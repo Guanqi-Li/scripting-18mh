@@ -423,11 +423,20 @@ function Grid({ items, cols, showKind, onOpen }: {
   const columns = Array.from({ length: cols }, () => ({
     size: { type: "flexible" as const }, spacing: 10,
   }))
-  return <LazyVGrid columns={columns} alignment="leading" spacing={10}>
-    {items.map(item =>
-      <Card key={`${item.kind}/${item.id}`} item={item} showKind={showKind}
-        onOpen={onOpen} />)}
-  </LazyVGrid>
+  // 分段渲染：只渲染前 9 个，滑到段尾才展开下一段。没渲染的图不会加载。
+  const shown = useObservable(9)
+  const visible = items.slice(0, shown.value)
+  return <VStack spacing={10}>
+    <LazyVGrid columns={columns} alignment="leading" spacing={10}>
+      {visible.map(item =>
+        <Card key={`${item.kind}/${item.id}`} item={item} showKind={showKind}
+          onOpen={onOpen} />)}
+    </LazyVGrid>
+    {shown.value < items.length
+      ? <Text font="caption" foregroundStyle="secondaryLabel"
+          onAppear={() => shown.setValue(shown.value + 9)}>继续下滑加载</Text>
+      : null}
+  </VStack>
 }
 
 function StateView({ loading, error, empty, onRetry }: {
@@ -1054,7 +1063,7 @@ function RootView() {
   return <NavigationStack>
     <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
       background="systemBackground" navigationContainerBackground="systemBackground"
-      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.9.6" : activeTab.title}
+      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.9.7" : activeTab.title}
       navigationBarTitleDisplayMode="inline"
       toolbar={{
         cancellationAction: <Button title="退出" action={() => dismiss()} />,
