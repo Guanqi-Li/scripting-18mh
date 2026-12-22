@@ -465,27 +465,13 @@ function StateView({ loading, error, empty, onRetry }: {
 function LoadMore({ loading, hasMore, onLoad }: {
   loading: boolean; hasMore: boolean; onLoad: () => void
 }) {
-  const pressed = useObservable(false)
-  if (!hasMore) {
-    return <Text font="caption" foregroundStyle="secondaryLabel"
-      frame={{ maxWidth: "infinity", alignment: "center" }} padding={{ vertical: 14 }}>
-      已经到底了
-    </Text>
-  }
-  return <Button buttonStyle="plain" disabled={loading} action={() => {
-    pressed.setValue(true)
-    setTimeout(() => pressed.setValue(false), 200)
-    onLoad()
-  }}>
-    <HStack spacing={8} frame={{ maxWidth: "infinity", height: 44 }}
-      background={pressed.value ? "rgba(120,120,128,0.25)" : "secondarySystemBackground"}
-      clipShape={{ type: "rect", cornerRadius: 10 }}>
-      <Spacer />
-      {loading ? <ProgressView /> : null}
-      <Text foregroundStyle={ACCENT}>{loading ? "正在加载…" : "加载更多"}</Text>
-      <Spacer />
-    </HStack>
-  </Button>
+  if (!hasMore) return <Text font="footnote" foregroundStyle="secondaryLabel"
+    padding={{ vertical: 12 }}>已经到底了</Text>
+  return <HStack spacing={8} padding={{ vertical: 12 }}
+    onAppear={() => { if (!loading) onLoad() }}>
+    <ProgressView />
+    <Text font="footnote" foregroundStyle="secondaryLabel">正在加载下一页…</Text>
+  </HStack>
 }
 
 async function openDetail(item: Item) {
@@ -1177,13 +1163,26 @@ function RootView() {
   return <NavigationStack>
     <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
       background="systemBackground" navigationContainerBackground="systemBackground"
-      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.12.5" : activeTab.title}
+      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.13.0" : activeTab.title}
       navigationBarTitleDisplayMode="inline"
       toolbar={{
         cancellationAction: <Button title="退出" action={() => dismiss()} />,
-        primaryAction: <HStack spacing={16}>
+        primaryAction: activeTab.key === "home" ? <HStack spacing={16}>
+          <Button accessibilityLabel="站点域名" buttonStyle="plain"
+            action={() => void openSettings()}>
+            <Image systemName="gearshape" />
+          </Button>
+          <Button accessibilityLabel="搜索" buttonStyle="plain" action={() => {
+            void Navigation.present({
+              element: <SearchView />,
+              modalPresentationStyle: "fullScreen",
+            })
+          }}>
+            <Image systemName="magnifyingglass" />
+          </Button>
+        </HStack> : <HStack spacing={16}>
           <Button accessibilityLabel="重置筛选" buttonStyle="plain"
-            action={() => { if (activeTab.key !== "home") resetSignal.setValue(resetSignal.value + 1) }}>
+            action={() => resetSignal.setValue(resetSignal.value + 1)}>
             <Image systemName="arrow.counterclockwise" />
           </Button>
           <Button accessibilityLabel="站点域名" buttonStyle="plain"
