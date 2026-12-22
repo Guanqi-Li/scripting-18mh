@@ -234,17 +234,7 @@ async function ensureThumb(url: string, plainPath: string): Promise<string> {
 }
 
 function memoryThumb(image: ThumbImage | null | undefined): ThumbImage | null {
-  if (!image) return null
-  try {
-    const longest = Math.max(image.width, image.height)
-    if (longest > 360 && image.preparingThumbnail) {
-      const k = 360 / longest
-      return image.preparingThumbnail({
-        width: Math.round(image.width * k), height: Math.round(image.height * k),
-      }) ?? image
-    }
-  } catch { /* fall through */ }
-  return image
+  return image ?? null
 }
 
 async function loadImage(url: string, needSize = false): Promise<LoadedImage | null> {
@@ -284,18 +274,11 @@ async function loadImage(url: string, needSize = false): Promise<LoadedImage | n
       const base = cacheBase(url)
       if (!base || !runtime.FileManager) return null
       const path = `${base}.${sniffExt(plain)}`
-      // 落盘不挡显示：后台慢慢写，下次打开走本地。
-      void ensureCacheDir()
-        .then(() => runtime.FileManager!.writeAsBytes(path, plain))
-        .catch(() => {})
-      diskMiss.delete(url)
-      const loaded = loadedFromPath(path, needSize)
-      if (!needSize) {
-        const data = runtime.Data?.fromUint8Array(plain)
-        loaded.image = memoryThumb(
-          data ? runtime.UIImage?.fromData(data) as ThumbImage | null : null,
-        ) ?? undefined
-      }
+      const loaded = loadedFromPath(path, false)
+      const plainData = runtime.Data?.fromUint8Array(plain)
+      const image = plainData ? runtime.UIImage?.fromData(plainData) as ThumbImage | null : null
+      loaded.image = image ?? undefined
+      if (image) { loaded.width = image.width; loaded.height = image.height }
       imageCache.set(url, loaded)
       return loaded
     } catch {
@@ -1056,7 +1039,7 @@ function RootView() {
   return <NavigationStack>
     <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
       background="systemBackground" navigationContainerBackground="systemBackground"
-      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.6.0" : activeTab.title}
+      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.6.1" : activeTab.title}
       navigationBarTitleDisplayMode="inline"
       toolbar={{
         cancellationAction: <Button title="退出" action={() => dismiss()} />,
