@@ -324,14 +324,25 @@ function RemoteImage({ url, height }: { url: string; height?: number }) {
   const image = useObservable<LoadedImage | null>(initial)
   const failed = useObservable(false)
   const started = useRef(false)
-  // 真懒加载：滑到眼前（onAppear）才开始下，没滑到的板块不加载。
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  // 真懒加载：停留在眼前 250ms 才开始下，快速滑过去的不加载。
   function startLoad() {
-    if (started.current || image.value) return
-    started.current = true
-    void loadImage(url, !height).then(loaded => {
-      if (loaded) image.setValue(loaded)
-      else failed.setValue(true)
-    })
+    if (started.current || image.value || timer.current) return
+    timer.current = setTimeout(() => {
+      timer.current = null
+      if (started.current) return
+      started.current = true
+      void loadImage(url, !height).then(loaded => {
+        if (loaded) image.setValue(loaded)
+        else failed.setValue(true)
+      })
+    }, 250)
+  }
+  function cancelLoad() {
+    if (timer.current) {
+      clearTimeout(timer.current)
+      timer.current = null
+    }
   }
 
   if (!image.value && failed.value) {
@@ -345,7 +356,7 @@ function RemoteImage({ url, height }: { url: string; height?: number }) {
       <ImagePlaceholder height={height ?? 240} failed />
     </Button>
   }
-  if (!image.value) return <ZStack onAppear={startLoad}>
+  if (!image.value) return <ZStack onAppear={startLoad} onDisappear={cancelLoad}>
     <ImagePlaceholder height={height ?? 240} />
   </ZStack>
   if (height) {
@@ -1040,20 +1051,11 @@ function RootView() {
   return <NavigationStack>
     <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
       background="systemBackground" navigationContainerBackground="systemBackground"
-      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.9.4" : activeTab.title}
+      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.9.5" : activeTab.title}
       navigationBarTitleDisplayMode="inline"
       toolbar={{
         cancellationAction: <Button title="退出" action={() => dismiss()} />,
         primaryAction: <HStack spacing={16}>
-          <Button accessibilityLabel="刷新" buttonStyle="plain"
-            action={() => {
-              pageCache.clear()
-              homeCache.sections = []
-              notice.setValue("正在重新加载…")
-              epoch.setValue(epoch.value + 1)
-            }}>
-            <Image systemName="arrow.clockwise" />
-          </Button>
           <Button accessibilityLabel="站点域名" buttonStyle="plain"
             action={() => void openSettings()}>
             <Image systemName="gearshape" />
