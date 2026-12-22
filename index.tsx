@@ -16,12 +16,13 @@ const runtime = globalThis as {
     setSource(url: string): boolean
     dispose(): void
   }
-  UIImage?: { fromData(data: unknown): { width: number; height: number } | null }
+  UIImage?: { fromData(data: unknown): { width: number; height: number } | null; fromFile?(path: string): { width: number; height: number } | null }
   Data?: { fromUint8Array(bytes: Uint8Array): unknown }
   Thread?: { runInBackground<T>(execute: () => T | Promise<T>): Promise<T> }
   FileManager?: {
     documentsDirectory: string
     exists(path: string): Promise<boolean>
+    existsSync?(path: string): boolean
     createDirectory(path: string, intermediate?: boolean): Promise<void>
     readAsData(path: string): Promise<unknown>
     writeAsBytes(path: string, bytes: Uint8Array): Promise<void>
@@ -97,24 +98,49 @@ const TABS: { key: TabKey; title: string; icon: string; path: string; cols: numb
 const pageCache = new Map<string, { items: Item[]; page: number; total: number }>()
 const homeCache: { sections: { kind: Kind; items: Item[] }[] } = { sections: [] }
 
-type LoadedImage = { width: number; height: number }
+// 参考 Pix-Scripting 的做法：解密后落盘，显示走 Image filePath 让系统原生解码，
+// 不在 JS 侧 UIImage.fromData 逐张解码；占位用纯色骨架块，不用一堆转圈。
+type LoadedImage = { path: string; width: number; height: number }
 const imageCache = new Map<string, LoadedImage>()
 const imageInflight = new Map<string, Promise<LoadedImage | null>>()
 let imageActive = 0
 const imageWaiters: (() => void)[] = []
 
-// 本地图片缓存：解密后的明文图存 documents，之后直接读本地，
-// 只有在设置里手动清理后才重新下载。
 function cacheDir(): string | null {
   const docs = runtime.FileManager?.documentsDirectory
   return docs ? `${docs}/18mh-image-cache` : null
 }
-function cachePath(url: string): string | null {
+function cacheBase(url: string): string | null {
   const dir = cacheDir()
   if (!dir) return null
   let hash = 5381
   for (let i = 0; i < url.length; i++) hash = ((hash << 5) + hash + url.charCodeAt(i)) >>> 0
-  return `${dir}/${hash.toString(16)}-${url.length}.img`
+  return `${dir}/${hash.toString(16)}-${url.length}`
+}
+const IMAGE_EXTS = ["png", "jpg", "webp", "gif"]
+function sniffExt(bytes: Uint8Array): string {
+  if (bytes[0] === 0x89 && bytes[1] === 0x50) return "png"
+  if (bytes[0] === 0xff && bytes[1] === 0xd8) return "jpg"
+  if (bytes[0] === 0x47 && bytes[1] === 0x49) return "gif"
+  return "webp"
+}
+/** 同步查本地缓存，命中首帧直接显示（Image 需要正确扩展名识别类型）。 */
+function cachedFilePath(url: string): string | null {
+  const base = cacheBase(url)
+  if (!base || !runtime.FileManager?.existsSync) return null
+  for (const ext of IMAGE_EXTS) {
+    const path = `${base}.${ext}`
+    try { if (runtime.FileManager.existsSync(path)) return path } catch { /* ignore */ }
+  }
+  return null
+}
+function loadedFromPath(path: string): LoadedImage {
+  let width = 0, height = 0
+  try {
+    const image = runtime.UIImage?.fromFile?.(path)
+    if (image) { width = image.width; height = image.height }
+  } catch { /* size only needed for reader aspect ratio */ }
+  return { path, width, height }
 }
 let cacheDirReady: Promise<void> | null = null
 function ensureCacheDir(): Promise<void> {
@@ -140,23 +166,18 @@ async function clearImageCache(): Promise<void> {
 async function loadImage(url: string): Promise<LoadedImage | null> {
   const cached = imageCache.get(url)
   if (cached) return cached
+  const onDisk = cachedFilePath(url)
+  if (onDisk) {
+    const loaded = loadedFromPath(onDisk)
+    imageCache.set(url, loaded)
+    return loaded
+  }
   const inflight = imageInflight.get(url)
   if (inflight) return inflight
   const task = (async () => {
-    if (imageActive >= 3) await new Promise<void>(resolve => imageWaiters.push(resolve))
+    if (imageActive >= 10) await new Promise<void>(resolve => imageWaiters.push(resolve))
     imageActive++
     try {
-      const path = cachePath(url)
-      // 先查本地缓存，命中直接显示，不下载不解密。
-      if (path && runtime.FileManager) {
-        try {
-          if (await runtime.FileManager.exists(path)) {
-            const data = await runtime.FileManager.readAsData(path)
-            const image = runtime.UIImage?.fromData(data) ?? null
-            if (image) { imageCache.set(url, image); return image }
-          }
-        } catch { /* fall through to download */ }
-      }
       const response = await fetch(url, {
         headers: { ...REQUEST_HEADERS, "Referer": `${BASE}/` },
       })
@@ -166,18 +187,18 @@ async function loadImage(url: string): Promise<LoadedImage | null> {
       }).data()
       const bytes = data.toUint8Array()
       if (!bytes) return null
-      // 解密是纯计算，放后台线程，不占主线程（文档 Thread.runInBackground）。
+      // 解密是纯计算，放后台线程，不占主线程。
       const plain = runtime.Thread
         ? await runtime.Thread.runInBackground(() => decodeSiteImage(url, bytes))
         : decodeSiteImage(url, bytes)
-      if (path && runtime.FileManager) {
-        void ensureCacheDir().then(() =>
-          runtime.FileManager!.writeAsBytes(path, plain)).catch(() => {})
-      }
-      const plainData = runtime.Data?.fromUint8Array(plain)
-      const image = plainData ? runtime.UIImage?.fromData(plainData) ?? null : null
-      if (image) imageCache.set(url, image)
-      return image
+      const base = cacheBase(url)
+      if (!base || !runtime.FileManager) return null
+      const path = `${base}.${sniffExt(plain)}`
+      await ensureCacheDir()
+      await runtime.FileManager.writeAsBytes(path, plain)
+      const loaded = loadedFromPath(path)
+      imageCache.set(url, loaded)
+      return loaded
     } catch {
       return null
     } finally {
@@ -197,13 +218,15 @@ function ImagePlaceholder({ height, failed }: { height: number; failed?: boolean
       frame={{ maxWidth: "infinity", height }} />
     {failed
       ? <Image systemName="photo" foregroundStyle="secondaryLabel" font="title3" />
-      : <ProgressView />}
+      : null}
   </ZStack>
 }
 
-/** 带 Referer 下载后显示的图片；height 给定则裁切填充，不给则按原比例。 */
+/** 懒加载图片：滑到眼前才下，本地有缓存首帧直接显示，显示走 filePath。 */
 function RemoteImage({ url, height }: { url: string; height?: number }) {
-  const image = useObservable<LoadedImage | null>(imageCache.get(url) ?? null)
+  const initial = imageCache.get(url)
+    ?? (() => { const path = cachedFilePath(url); return path ? loadedFromPath(path) : null })()
+  const image = useObservable<LoadedImage | null>(initial)
   const failed = useObservable(false)
   useEffect(() => {
     if (image.value) return
@@ -211,33 +234,22 @@ function RemoteImage({ url, height }: { url: string; height?: number }) {
     const timer = setTimeout(() => {
       if (!alive) return
       void loadImage(url).then(loaded => {
-      if (!alive) return
-      if (loaded) image.setValue(loaded)
+        if (!alive) return
+        if (loaded) image.setValue(loaded)
         else failed.setValue(true)
       })
     }, 60)
     return () => { alive = false; clearTimeout(timer) }
   }, [url])
 
-  if (!image.value && failed.value && height) {
-    // 下载转 UIImage 失败时，最后试一次直连；再失败点占位图能看到地址方便排查。
-    return <Button buttonStyle="plain" action={() => {
-      void Dialog.alert({ title: "图片地址", message: url, buttonLabel: "好" })
-    }}>
-      <Image imageUrl={url} resizable scaleToFill
-        frame={{ maxWidth: "infinity", height }}
-        clipShape={{ type: "rect", cornerRadius: 8 }}
-        placeholder={<ImagePlaceholder height={height} failed />} />
-    </Button>
-  }
   if (!image.value) return <ImagePlaceholder height={height ?? 240} failed={failed.value} />
   if (height) {
-    return <Image image={image.value} resizable scaleToFill
+    return <Image key={image.value.path} filePath={image.value.path} resizable scaleToFill
       frame={{ maxWidth: "infinity", height }}
       clipShape={{ type: "rect", cornerRadius: 8 }} />
   }
-  const ratio = image.value.height > 0 ? image.value.width / image.value.height : 1
-  return <Image image={image.value} resizable scaleToFit
+  const ratio = image.value.height > 0 ? image.value.width / image.value.height : 0.75
+  return <Image key={image.value.path} filePath={image.value.path} resizable
     aspectRatio={{ value: ratio, contentMode: "fit" }}
     frame={{ maxWidth: "infinity" }} />
 }
@@ -869,6 +881,7 @@ function RootView() {
   const dismiss = Navigation.useDismiss()
   const selection = useObservable<TabKey>("home")
   const pressedTab = useObservable<TabKey | null>(null)
+  const barWidth = useObservable(0)
   const epoch = useObservable(0)
   const notice = useObservable("")
 
@@ -913,7 +926,268 @@ function RootView() {
   return <NavigationStack>
     <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
       background="systemBackground" navigationContainerBackground="systemBackground"
-      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.3.0" : activeTab.title}
+      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.4.0" : activeTab.title}
+      navigationBarTitleDisplayMode="inline"
+      toolbar={{
+        cancellationAction: <Button title="退出" action={() => dismiss()} />,
+        primaryAction: <HStack spacing={16}>
+          <Button accessibilityLabel="刷新" buttonStyle="plain"
+            action={() => epoch.setValue(epoch.value + 1)}>
+            <Image systemName="arrow.clockwise" />
+          </Button>
+          <Button accessibilityLabel="站点域名" buttonStyle="plain"
+            action={() => void openSettings()}>
+            <Image systemName="gearshape" />
+          </Button>
+          <Button accessibilityLabel="搜索" buttonStyle="plain" action={() => {
+            void Navigation.present({
+              element: <SearchView />,
+              modalPresentationStyle: "fullScreen",
+            })
+          }}>
+            <Image systemName="magnifyingglass" />
+          </Button>
+        </HStack>,
+      }}>
+      {notice.value ? <Text font="caption" foregroundStyle="secondaryLabel"
+        padding={{ horizontal: 12, vertical: 6 }}>{notice.value}</Text> : null}
+      <VStack key={activeTab.key} spacing={0}
+        frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
+        transition={fadeTransition()}>
+        {activeTab.key === "home"
+          ? <HomePage active epoch={epoch.value} />
+          : <ListPage tab={activeTab} active epoch={epoch.value} />}
+      </VStack>
+
+      <ZStack alignment="leading"
+        frame={{ maxWidth: "infinity", height: 52 }}
+        padding={{ horizontal: 14, vertical: 4 }}
+        background={<GeometryReader>{proxy => {
+          const width = proxy.size.width
+          if (width > 0 && Math.abs(width - barWidth.value) > 1) {
+            setTimeout(() => barWidth.setValue(width), 0)
+          }
+          return <Rectangle fill="clear" frame={{ width, height: 52 }} />
+        }}</GeometryReader>}>
+        <HStack spacing={0} frame={{ maxWidth: "infinity", height: 44 }}
+          glassEffect="capsule">
+          {TABS.map(tab => {
+            const selected = selection.value === tab.key
+            const pressed = pressedTab.value === tab.key
+            return <Button key={tab.key} buttonStyle="plain"
+              frame={{ maxWidth: "infinity", height: 44 }}
+              action={() => {
+                pressedTab.setValue(tab.key)
+                setTimeout(() => pressedTab.setValue(null), 220)
+                animate(() => selection.setValue(tab.key))
+              }}>
+              <VStack spacing={1} frame={{ maxWidth: "infinity", height: 44 }}
+                scaleEffect={pressed ? 0.88 : 1}
+                opacity={pressed ? 0.6 : 1}
+                animation={{ animation: easeOut(0.15), value: pressed }}>
+                <Image systemName={tab.icon} font="footnote" imageScale="small"
+                  foregroundStyle={selected ? ACCENT : "secondaryLabel"} />
+                <Text font={9} foregroundStyle={selected ? ACCENT : "secondaryLabel"}>
+                  {tab.title}
+                </Text>
+              </VStack>
+            </Button>
+          })}
+        </HStack>
+        {barWidth.value > 0 ? <Rectangle fill={ACCENT} opacity={0.16}
+          frame={{ width: (barWidth.value - 28) / TABS.length - 8, height: 36 }}
+          clipShape="capsule"
+          offset={{
+            x: Math.max(0, TABS.findIndex(tab => tab.key === selection.value))
+              * ((barWidth.value - 28) / TABS.length) + 4,
+            y: 0,
+          }}
+          animation={{
+            animation: easeOut(0.28),
+            value: TABS.findIndex(tab => tab.key === selection.value),
+          }} /> : null}
+      </ZStack>
+    </VStack>
+  </NavigationStack>
+}
+
+function SearchView() {
+  const dismiss = Navigation.useDismiss()
+  const [keyword, setKeyword] = useState("")
+  const kind = useObservable<Kind | "all">("all")
+  const items = useObservable<Item[]>([])
+  const loading = useObservable(false)
+  const error = useObservable("")
+  const page = useObservable(0)
+  const total = useObservable(1)
+  const searched = useObservable("")
+  const history = useObservable<string[]>(() => {
+    try {
+      const saved = Storage.get<string[]>(HISTORY_KEY)
+      return Array.isArray(saved) ? saved.slice(0, 10) : []
+    } catch { return [] }
+  })
+
+  async function search(word: string, targetKind: Kind | "all", nextPage: number) {
+    const clean = word.trim()
+    if (!clean || loading.value) return
+    hideKeyboard()
+    loading.setValue(true)
+    error.setValue("")
+    try {
+      const encoded = encodeURIComponent(clean)
+      const basePath = targetKind === "all" ? `/search/${encoded}` : `/${targetKind}/search/${encoded}`
+      const path = nextPage <= 1 ? basePath : `${basePath}/page/${nextPage}`
+      const html = await fetchHtml(path)
+      const cards = parseCards(html, BASE)
+      total.setValue(parseTotalPages(html))
+      page.setValue(nextPage)
+      searched.setValue(clean)
+      if (nextPage <= 1) {
+        items.setValue(cards)
+        const nextHistory = [clean, ...history.value.filter(entry => entry !== clean)].slice(0, 10)
+        history.setValue(nextHistory)
+        try { Storage.set(HISTORY_KEY, nextHistory) } catch { /* history is optional */ }
+      } else {
+        const seen = new Set(items.value.map(item => `${item.kind}/${item.id}`))
+        items.setValue([...items.value, ...cards.filter(card => !seen.has(`${card.kind}/${card.id}`))])
+      }
+      if (!cards.length && nextPage <= 1) error.setValue("没有找到相关内容")
+    } catch (caught) {
+      error.setValue(errorText(caught))
+    } finally {
+      loading.setValue(false)
+    }
+  }
+
+  const chips: { key: Kind | "all"; title: string }[] = [
+    { key: "all", title: "全部" },
+    { key: "comic", title: "漫画" },
+    { key: "cartoon", title: "动漫" },
+    { key: "drama", title: "短剧" },
+    { key: "novel", title: "小说" },
+    { key: "mv", title: "视频" },
+  ]
+
+  return <NavigationStack>
+    <VStack spacing={10} padding={12}
+      frame={{ maxWidth: "infinity", maxHeight: "infinity", alignment: "top" }}
+      background="systemBackground" navigationContainerBackground="systemBackground"
+      navigationTitle="搜索" navigationBarTitleDisplayMode="inline"
+      toolbar={{
+        cancellationAction: <Button title="取消" action={() => dismiss()} />,
+      }}>
+      <HStack spacing={8} padding={{ horizontal: 12 }} frame={{ height: 42 }}
+        background="secondarySystemBackground" clipShape={{ type: "rect", cornerRadius: 10 }}>
+        <Image systemName="magnifyingglass" foregroundStyle="secondaryLabel" />
+        <TextField title="搜索" prompt="搜索漫画、小说、视频..."
+          value={keyword} onChanged={setKeyword}
+          onSubmit={() => void search(keyword, kind.value, 1)} />
+        {keyword ? <Button accessibilityLabel="清空" buttonStyle="plain"
+          action={() => setKeyword("")}>
+          <Image systemName="xmark.circle.fill" foregroundStyle="secondaryLabel" />
+        </Button> : null}
+      </HStack>
+
+      <ScrollView axes="horizontal" frame={{ height: 34 }}>
+        <HStack spacing={8}>
+          {chips.map(chip =>
+            <Button key={chip.key} buttonStyle="plain" action={() => {
+              kind.setValue(chip.key)
+              if (searched.value) void search(searched.value, chip.key, 1)
+            }}>
+              <Text font="footnote" padding={{ horizontal: 14, vertical: 7 }}
+                foregroundStyle={kind.value === chip.key ? "white" : "primary"}
+                background={kind.value === chip.key ? ACCENT : "secondarySystemBackground"}
+                clipShape={{ type: "rect", cornerRadius: 14 }}>
+                {chip.title}
+              </Text>
+            </Button>)}
+        </HStack>
+      </ScrollView>
+
+      <ScrollView scrollDismissesKeyboard="immediately"
+        frame={{ maxWidth: "infinity", maxHeight: "infinity" }}>
+        <VStack alignment="leading" spacing={12}>
+          {!searched.value && history.value.length ? <VStack alignment="leading" spacing={8}>
+            <Text font="subheadline">历史记录</Text>
+            <HStack spacing={8}>
+              {history.value.slice(0, 5).map(word =>
+                <Button key={word} buttonStyle="plain" action={() => {
+                  setKeyword(word)
+                  void search(word, kind.value, 1)
+                }}>
+                  <Text font="caption" padding={{ horizontal: 10, vertical: 6 }}
+                    background="secondarySystemBackground"
+                    clipShape={{ type: "rect", cornerRadius: 12 }}>{word}</Text>
+                </Button>)}
+            </HStack>
+          </VStack> : null}
+          <StateView loading={loading.value} error={error.value}
+            empty={!items.value.length && !!searched.value}
+            onRetry={() => void search(searched.value, kind.value, 1)} />
+          {items.value.length ? <>
+            <Grid items={items.value} cols={3} showKind
+              onOpen={item => void openDetail(item)} />
+            <LoadMore loading={loading.value} hasMore={page.value < total.value}
+              onLoad={() => void search(searched.value, kind.value, page.value + 1)} />
+          </> : null}
+        </VStack>
+      </ScrollView>
+    </VStack>
+  </NavigationStack>
+}
+
+function RootView() {
+  const dismiss = Navigation.useDismiss()
+  const selection = useObservable<TabKey>("home")
+  const pressedTab = useObservable<TabKey | null>(null)
+  const barWidth = useObservable(0)
+  const epoch = useObservable(0)
+  const notice = useObservable("")
+
+  async function openSettings() {
+    const choice = await Dialog.actionSheet({
+      title: "设置",
+      actions: [
+        { label: "修改站点域名" },
+        { label: "清理图片缓存", destructive: true },
+      ],
+    })
+    if (choice === 0) await editBase()
+    else if (choice === 1) {
+      await clearImageCache()
+      epoch.setValue(epoch.value + 1)
+      notice.setValue("图片缓存已清理，正在重新加载")
+    }
+  }
+
+  async function editBase() {
+    const value = await Dialog.prompt({
+      title: "站点域名",
+      message: "站点换域名时改这里，例如 https://18mh.net",
+      defaultValue: BASE,
+      confirmLabel: "保存",
+      cancelLabel: "取消",
+    })
+    if (value == null) return
+    const clean = value.trim().replace(/\/$/, "")
+    if (!/^https?:\/\/[^\s/]+/.test(clean)) {
+      notice.setValue("域名格式不对，没有保存")
+      return
+    }
+    BASE = clean
+    try { Storage.set(BASE_KEY, clean) } catch { /* still applies this run */ }
+    epoch.setValue(epoch.value + 1)
+    notice.setValue("域名已保存，正在重新加载")
+  }
+
+  const activeTab = TABS.find(tab => tab.key === selection.value) ?? TABS[0]
+
+  return <NavigationStack>
+    <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
+      background="systemBackground" navigationContainerBackground="systemBackground"
+      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.4.0" : activeTab.title}
       navigationBarTitleDisplayMode="inline"
       toolbar={{
         cancellationAction: <Button title="退出" action={() => dismiss()} />,
