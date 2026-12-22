@@ -319,7 +319,7 @@ export function parseComicImages(html: string, base: string): string[] {
       .map(name => attr(tag, name))
       .filter(Boolean)
     const url = candidates.find(candidate =>
-      !isJunkImage(candidate) && /\.(jpe?g|png|webp|gif)(\?|$)/i.test(candidate))
+      !isJunkImage(candidate) && /\.(jpe?g|png|webp|gif|bnc)(\?|$)/i.test(candidate))
     if (!url) continue
     const full = absolute(url, base)
     if (!images.includes(full)) images.push(full)
