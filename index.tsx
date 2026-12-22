@@ -1175,26 +1175,30 @@ function DetailView({ initial }: { initial: Item }) {
 
   return <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
       background="systemBackground" navigationContainerBackground="systemBackground"
-      navigationTitle={isReader ? chapter.value!.label : KIND_LABEL[current.kind]}
+      navigationTitle={KIND_LABEL[current.kind]}
       navigationBarTitleDisplayMode="inline"
-      toolbarVisibility={{ visibility: isReader ? "hidden" : "visible", bars: ["navigationBar"] }}
-      navigationBarBackButtonHidden={isReader}
-      statusBarHidden={isReader}
-      persistentSystemOverlays={isReader ? "hidden" : "visible"}
-      ignoresSafeArea={isReader}
-      toolbar={isReader ? {
-        cancellationAction: <Button
-          title="返回目录"
-          action={() => animate(() => chapter.setValue(null))} />,
-      } : {}}>
-      {isReader && data
-        ? <ReaderView key={chapter.value!.path} item={current} chapters={chapters}
-            chapter={chapter.value!}
-            onChapter={next => {
-              animate(() => chapter.setValue(next))
-            }}
-            onBack={() => animate(() => chapter.setValue(null))} />
-        : <ScrollView frame={{ maxWidth: "infinity", maxHeight: "infinity" }}>
+      navigationDestination={{
+        isPresented: isReader && !!data,
+        onChanged: (value: boolean) => { if (!value) chapter.setValue(null) },
+        content: isReader && data
+          ? <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
+              background="white"
+              navigationTitle={chapter.value!.label}
+              navigationBarTitleDisplayMode="inline"
+              toolbarVisibility={{ visibility: "hidden", bars: ["navigationBar"] }}
+              statusBarHidden
+              persistentSystemOverlays="hidden"
+              ignoresSafeArea>
+              <ReaderView key={chapter.value!.path} item={current} chapters={chapters}
+                chapter={chapter.value!}
+                onChapter={next => {
+                  animate(() => chapter.setValue(next))
+                }}
+                onBack={() => animate(() => chapter.setValue(null))} />
+            </VStack>
+          : <Text>加载中…</Text>,
+      }}>
+      {<ScrollView frame={{ maxWidth: "infinity", maxHeight: "infinity" }}>
             <VStack alignment="leading" spacing={14} padding={14}>
               <StateView loading={loading.value} error={error.value} empty={!data}
                 onRetry={() => void load(current)} />
@@ -1506,7 +1510,7 @@ function RootView() {
 
   async function openSettings() {
     const choice = await Dialog.actionSheet({
-      title: "设置 · 版本 1.24.6",
+      title: "设置 · 版本 1.25.0",
       actions: [
         { label: "修改站点域名" },
         { label: "清理图片缓存", destructive: true },
