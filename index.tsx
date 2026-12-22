@@ -1187,15 +1187,16 @@ function RootView() {
   return <NavigationStack>
     <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
       background="systemBackground" navigationContainerBackground="systemBackground"
-      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.12.1" : activeTab.title}
+      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.12.2" : activeTab.title}
       navigationBarTitleDisplayMode="inline"
       toolbar={{
         cancellationAction: <Button title="退出" action={() => dismiss()} />,
         primaryAction: <HStack spacing={16}>
-          {activeTab.key !== "home" ? <Button accessibilityLabel="重置筛选" buttonStyle="plain"
-            action={() => resetSignal.setValue(resetSignal.value + 1)}>
-            <Image systemName="arrow.counterclockwise" />
-          </Button> : null}
+          <Button accessibilityLabel="重置筛选" buttonStyle="plain"
+            action={() => { if (activeTab.key !== "home") resetSignal.setValue(resetSignal.value + 1) }}>
+            <Image systemName="arrow.counterclockwise"
+              opacity={activeTab.key === "home" ? 0 : 1} />
+          </Button>
           <Button accessibilityLabel="站点域名" buttonStyle="plain"
             action={() => void openSettings()}>
             <Image systemName="gearshape" />
