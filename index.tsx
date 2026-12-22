@@ -91,7 +91,11 @@ async function fetchHtml(path: string): Promise<string> {
     headers: { ...REQUEST_HEADERS, "Referer": `${BASE}/` },
   })
   if (!response.ok) throw new Error(`站点返回 ${response.status}，稍后再试`)
-  return await response.text()
+  const data = await (response as {
+    data(): Promise<{ toRawString(enc?: string): string | null; toDecodedString(enc?: string): string }>
+  }).data().catch(() => null)
+  const text = data?.toRawString("utf-8") ?? data?.toDecodedString("utf8") ?? ""
+  return text || await response.text()
 }
 
 const errorText = (error: unknown) =>
@@ -639,6 +643,7 @@ function ListPage({ tab, active, epoch, resetSignal }: {
     ? `/${tab.key}/tag/${encodeURIComponent(pending.label)}`
     : cached?.basePath ?? tab.path)
   const query = useRef<Record<string, string>>(cached?.query ?? {})
+  const currentUrl = useRef(cached?.basePath ?? tab.path)
   const selected = useObservable<Record<string, string>>(pending ? { tag: pending.label } : cached?.selected ?? {})
 
   const reloadPending = useRef(false)
@@ -655,6 +660,7 @@ function ListPage({ tab, active, epoch, resetSignal }: {
       const rawPath = nextPage <= 1 ? basePath.current : `${basePath.current}/page/${nextPage}`
       // 状态/排序等前端筛选要带 _feed=1，站点才按条件组合取数，否则只认路径那一个
       const path = qs ? `${rawPath}?${qs}&_feed=1` : rawPath
+      currentUrl.current = path
       const html = await fetchHtml(path)
       let wallHtml = html
       let feedTotal = 0
@@ -1534,7 +1540,7 @@ function RootView() {
 
   async function openSettings() {
     const choice = await Dialog.actionSheet({
-      title: "设置 · 版本 1.25.5",
+      title: "设置 · 版本 1.25.6",
       actions: [
         { label: "修改站点域名" },
         { label: "清理图片缓存", destructive: true },
