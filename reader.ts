@@ -132,13 +132,13 @@ function fail(wrap,msg){var st=wrap.querySelector('.st');
 function appendChapter(idx,urls,text){
  var pages=$('pages');
  if(DATA.kind==='novel'){
-  var paras=(text||'').split(/\n\n+/);
+  var paras=(text||'').split(/\\n\\n+/);
   if(mode==='paged'){
    var perPage=Math.max(200,Math.floor((window.innerHeight-170)/34)*Math.floor((window.innerWidth-40)/18));
    var chunks=[],buf='';
    paras.forEach(function(p){
     while(p.length>perPage){if(buf){chunks.push(buf);buf=''}chunks.push(p.slice(0,perPage));p=p.slice(perPage)}
-    if(buf.length+p.length+2>perPage){chunks.push(buf);buf=p}else buf=buf?buf+'\n\n'+p:p});
+    if(buf.length+p.length+2>perPage){chunks.push(buf);buf=p}else buf=buf?buf+'\\n\\n'+p:p});
    if(buf)chunks.push(buf);
    chunks.forEach(function(chunk,i){
     var d=document.createElement('div');d.className='text';d.dataset.chapter=idx;
