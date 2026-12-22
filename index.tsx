@@ -478,6 +478,7 @@ function LoadMore({ loading, hasMore, onLoad }: {
 }
 
 let tagJumpHandler: ((kind: string, label: string) => void) | null = null
+let pendingTag: { kind: string; label: string } | null = null
 
 async function openDetail(item: Item) {
   await Navigation.present({
@@ -550,9 +551,13 @@ function ListPage({ tab, active, epoch, resetSignal }: {
   const started = useRef(!!cached)
   const lastEpoch = useRef(epoch)
   const filters = useObservable<ReturnType<typeof parseFilters>>(cached?.filters ?? [])
-  const basePath = useRef(cached?.basePath ?? tab.path)
+  const pending = pendingTag?.kind === tab.key ? pendingTag : null
+  if (pending) pendingTag = null
+  const basePath = useRef(pending
+    ? `/${tab.key}/tag/${encodeURIComponent(pending.label)}`
+    : cached?.basePath ?? tab.path)
   const query = useRef<Record<string, string>>(cached?.query ?? {})
-  const selected = useObservable<Record<string, string>>(cached?.selected ?? {})
+  const selected = useObservable<Record<string, string>>(pending ? { tag: pending.label } : cached?.selected ?? {})
 
   async function load(nextPage: number, append: boolean) {
     if (loading.value) return
@@ -605,10 +610,12 @@ function ListPage({ tab, active, epoch, resetSignal }: {
   useEffect(() => {
     if (epoch !== lastEpoch.current) {
       lastEpoch.current = epoch
-      const fresh = pageCache.get(tab.key)
-      if (fresh?.basePath) basePath.current = fresh.basePath
-      if (fresh?.selected) selected.setValue(fresh.selected)
-      if (fresh?.query) query.current = fresh.query
+      if (pendingTag?.kind === tab.key) {
+        basePath.current = `/${tab.key}/tag/${encodeURIComponent(pendingTag.label)}`
+        selected.setValue({ tag: pendingTag.label })
+        query.current = {}
+        pendingTag = null
+      }
       started.current = true
       void load(1, false)
     }
@@ -822,9 +829,7 @@ function ReaderView({ item, chapters, chapter, onChapter }: {
           </Text>
         : null}
       {(images.value.length || text.value) ? <VStack spacing={10} padding={14}>
-        {next ? <Text font="footnote" foregroundStyle="secondaryLabel"
-          frame={{ maxWidth: "infinity", alignment: "center" }}
-          onAppear={() => { if (next) onChapter(next) }}>正在进入下一章…</Text>
+        {next ? null
           : <Text font="footnote" foregroundStyle="secondaryLabel"
             frame={{ maxWidth: "infinity", alignment: "center" }}>已经是最后一章</Text>}
         <HStack spacing={10}>
@@ -1252,21 +1257,17 @@ function RootView() {
   }
 
   tagJumpHandler = (kind, label) => {
-    const cached = pageCache.get(kind)
-    pageCache.set(kind, {
-      items: cached?.items ?? [], page: 1, total: cached?.total ?? 1,
-      filters: cached?.filters, selected: { tag: label },
-      basePath: `/${kind}/tag/${encodeURIComponent(label)}`, query: {},
-    })
-    selection.setValue(kind as TabKey)
-    epoch.setValue(epoch.value + 1)
+    pendingTag = { kind, label }
+    pageCache.delete(kind)
+    if (selection.value === kind) epoch.setValue(epoch.value + 1)
+    else selection.setValue(kind as TabKey)
   }
   const activeTab = TABS.find(tab => tab.key === selection.value) ?? TABS[0]
 
   return <NavigationStack>
     <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
       background="systemBackground" navigationContainerBackground="systemBackground"
-      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.16.0" : activeTab.title}
+      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.16.1" : activeTab.title}
       navigationBarTitleDisplayMode="inline"
       toolbar={{
         cancellationAction: <Button title="退出" action={() => dismiss()} />,
