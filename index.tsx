@@ -356,7 +356,10 @@ function RemoteImage({ url, height }: { url: string; height?: number }) {
       <ImagePlaceholder height={height ?? 240} failed />
     </Button>
   }
-  if (!image.value) return <ZStack onAppear={startLoad} onDisappear={cancelLoad}>
+  if (!image.value) return <ZStack onScrollVisibilityChange={{
+      threshold: 0.1,
+      onChanged: (visible: boolean) => { if (visible) startLoad(); else cancelLoad() },
+    }}>
     <ImagePlaceholder height={height ?? 240} />
   </ZStack>
   if (height) {
@@ -1051,7 +1054,7 @@ function RootView() {
   return <NavigationStack>
     <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
       background="systemBackground" navigationContainerBackground="systemBackground"
-      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.9.5" : activeTab.title}
+      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.9.6" : activeTab.title}
       navigationBarTitleDisplayMode="inline"
       toolbar={{
         cancellationAction: <Button title="退出" action={() => dismiss()} />,
