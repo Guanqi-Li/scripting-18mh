@@ -177,7 +177,7 @@ export async function decodeSiteImageAsync(
       previous = new Uint8Array(block)
     }
     out.set(plain, offset)
-    if (offset > 0 && offset % 32768 === 0) await yieldToUI()
+    if (offset > 0 && offset % 8192 === 0) await yieldToUI()
   }
   if (isBnc) return stripPkcs7(out)
   return isPlainImage(out) ? out : bytes

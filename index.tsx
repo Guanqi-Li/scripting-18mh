@@ -52,7 +52,7 @@ import {
   parseCards, parseComicImages, parseDetail, parseHome, parseNovelText,
   parseTotalPages,
 } from "./core"
-import { decodeSiteImage } from "./aes"
+import { decodeSiteImageAsync } from "./aes"
 
 const ACCENT = "#e93d82"
 const BASE_KEY = "18mh.base.v1"
@@ -178,12 +178,10 @@ async function clearImageCache(): Promise<void> {
 let decryptActive = 0
 const decryptWaiters: (() => void)[] = []
 async function decryptImage(url: string, bytes: Uint8Array): Promise<Uint8Array> {
-  if (decryptActive >= 3) await new Promise<void>(resolve => decryptWaiters.push(resolve))
+  if (decryptActive >= 2) await new Promise<void>(resolve => decryptWaiters.push(resolve))
   decryptActive++
   try {
-    return runtime.Thread
-      ? await runtime.Thread.runInBackground(() => decodeSiteImage(url, bytes))
-      : decodeSiteImage(url, bytes)
+    return decodeSiteImageAsync(url, bytes)
   } finally {
     decryptActive--
     decryptWaiters.shift()?.()
@@ -1039,7 +1037,7 @@ function RootView() {
   return <NavigationStack>
     <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
       background="systemBackground" navigationContainerBackground="systemBackground"
-      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.7.5" : activeTab.title}
+      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.8.0" : activeTab.title}
       navigationBarTitleDisplayMode="inline"
       toolbar={{
         cancellationAction: <Button title="退出" action={() => dismiss()} />,
