@@ -144,7 +144,7 @@ export function parseCards(html: string, base: string): Item[] {
     }
     // 原站卡片结构：jm-card__title 是作品名，jm-card__badge 是状态，
     // jm-card__cat 是作者|分类。优先按结构取，取不到再走下面的猜测。
-    const titleBlock = chunk.match(/jm-card__title[^>]*>([\s\S]*?)<\/h3>/i)
+    const titleBlock = chunk.match(/jm-(?:card|rrow)__title[^>]*>([\s\S]*?)<\/(?:h3|span)>/i)
     if (titleBlock && !item.cardTitle) {
       item.cardTitle = stripTags(titleBlock[1]).replace(/\s+/g, " ").trim()
     }
