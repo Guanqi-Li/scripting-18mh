@@ -701,17 +701,6 @@ function HomePage({ active, epoch }: { active: boolean; epoch: number }) {
     }
   }, [active])
 
-  const lastReset = useRef(resetSignal)
-  useEffect(() => {
-    if (resetSignal !== lastReset.current) {
-      lastReset.current = resetSignal
-      selected.setValue({})
-      basePath.current = tab.path
-      query.current = {}
-      void load(1, false)
-    }
-  }, [resetSignal])
-
   useEffect(() => {
     if (epoch !== lastEpoch.current) {
       lastEpoch.current = epoch
@@ -1187,7 +1176,7 @@ function RootView() {
   return <NavigationStack>
     <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
       background="systemBackground" navigationContainerBackground="systemBackground"
-      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.12.3" : activeTab.title}
+      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.12.4" : activeTab.title}
       navigationBarTitleDisplayMode="inline"
       toolbar={{
         cancellationAction: <Button title="退出" action={() => dismiss()} />,
