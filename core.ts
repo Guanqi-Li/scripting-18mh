@@ -274,7 +274,15 @@ export function parseDetail(html: string, base: string, self: Item): Detail {
   for (const packed of html.matchAll(/eval\(function\(p,a,c,k,e,d\)[\s\S]*?\.split\('\|'\)[^)]*\)\)/g)) {
     const code = unpackPacked(packed[0])
     const found = code.match(/\/videos\/detail_play\.js\?[^"']+/)
-    if (found) { playScript = decodeEntities(found[0]); break }
+    if (found) {
+      playScript = decodeEntities(found[0])
+      // u 参数是拼接的：&u=" + encodeURIComponent("token") + "&t=" + 时间窗
+      const uToken = code.match(/encodeURIComponent\("([^"]+)"\)/)?.[1]
+      if (uToken && playScript.endsWith("u=")) {
+        playScript += `${encodeURIComponent(uToken)}&t=${Math.floor(Date.now() / 1800000)}`
+      }
+      break
+    }
   }
 
   const recommend = parseCards(html, base)
