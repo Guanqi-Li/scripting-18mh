@@ -1579,7 +1579,7 @@ function RootView() {
   const pageFor = (tab: (typeof TABS)[number]) => <NavigationStack>
     <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
       background="systemBackground" navigationContainerBackground="systemBackground"
-      navigationTitle={tab.key === "home" ? "禁漫天堂 1.23.0" : tab.title}
+      navigationTitle={tab.key === "home" ? "禁漫天堂 1.23.1" : tab.title}
       navigationBarTitleDisplayMode="inline"
       toolbar={toolbarFor(tab)}>
       <DecryptorHost /><DecryptorHost />
@@ -1605,21 +1605,16 @@ function RootView() {
     selection.setValue(moreTabs[choice].key)
     moreKind.setValue(moreTabs[choice].key)
   }
-  const barItems = [...mainTabs, { key: "more" as TabKey, title: "更多", icon: "ellipsis.circle.fill", path: "", cols: 3 }]
+  const barItems = TABS
   const barWidth = screenWidth() - 20
   const cellWidth = barWidth / barItems.length
-  const activeIndex = moreKind.value && selection.value === moreKind.value
-    ? 3
-    : Math.max(0, mainTabs.findIndex(tab => tab.key === selection.value))
+  const activeIndex = Math.max(0, TABS.findIndex(tab => tab.key === selection.value))
   const shownIndex = dragIndex.value ?? activeIndex
   function pickBar(index: number) {
-    if (index === 3) { void openMoreMenu(); return }
     moreKind.setValue(null)
-    selection.setValue(mainTabs[index].key)
+    selection.setValue(TABS[index].key)
   }
-  const activePageTab = moreKind.value && selection.value === moreKind.value
-    ? moreTabs.find(tab => tab.key === moreKind.value)!
-    : mainTabs[activeIndex]
+  const activePageTab = TABS[activeIndex]
 
   return <ZStack alignment="bottom"
     frame={{ width: screenWidth(), maxHeight: "infinity" }}>
@@ -1633,11 +1628,11 @@ function RootView() {
       onDragGesture={{
         minDistance: 0,
         onChanged: (details: { location: { x: number } }) => {
-          const index = Math.min(3, Math.max(0, Math.floor(details.location.x / cellWidth)))
+          const index = Math.min(5, Math.max(0, Math.floor(details.location.x / cellWidth)))
           dragIndex.setValue(index)
         },
         onEnded: (details: { location: { x: number } }) => {
-          const index = Math.min(3, Math.max(0, Math.floor(details.location.x / cellWidth)))
+          const index = Math.min(5, Math.max(0, Math.floor(details.location.x / cellWidth)))
           dragIndex.setValue(null)
           pickBar(index)
         },
