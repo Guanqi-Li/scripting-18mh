@@ -1,9 +1,35 @@
 import {
-  AVPlayer, Button, HStack, Image, Navigation,
+  Button, HStack, Image, LazyVGrid, Navigation,
   NavigationStack, ProgressView, Rectangle, Script, ScrollView,
   Spacer, Text, TextField, VideoPlayer, VStack,
   useEffect, useMemo, useObservable, useRef, useState,
 } from "scripting"
+
+// 文档示例里 Animation / Transition / withAnimation / AVPlayer 都是运行时全局，
+// 不从 scripting 导入（导入得到 undefined，渲染时调用就会白屏）。
+type Anim = unknown
+const runtime = globalThis as {
+  Animation?: { easeOut(duration?: number): Anim }
+  Transition?: { opacity(): unknown; move(edge: string): { combined(other: unknown): unknown } }
+  withAnimation?: (animation: Anim, body: () => void) => Promise<void>
+  AVPlayer?: new () => {
+    setSource(url: string): boolean
+    dispose(): void
+  }
+}
+const easeOut = (duration: number): Anim | undefined => {
+  try { return runtime.Animation?.easeOut(duration) } catch { return undefined }
+}
+function animate(body: () => void) {
+  try {
+    const anim = easeOut(0.25)
+    if (runtime.withAnimation && anim) { void runtime.withAnimation(anim, body); return }
+  } catch { /* fall through to plain update */ }
+  body()
+}
+const fadeTransition = () => {
+  try { return runtime.Transition?.opacity() } catch { return undefined }
+}
 import {
   Chapter, Detail, Item, Kind, KIND_LABEL,
   parseCards, parseComicImages, parseDetail, parseHome, parseNovelText,
@@ -96,7 +122,10 @@ function Card({ item, showKind, onOpen }: {
     <VStack alignment="leading" spacing={5} padding={6}
       frame={{ maxWidth: "infinity", alignment: "leading" }}
       background={pressed.value ? "rgba(120,120,128,0.25)" : "systemBackground"}
-      clipShape={{ type: "rect", cornerRadius: 10 }}>
+      clipShape={{ type: "rect", cornerRadius: 10 }}
+      scaleEffect={pressed.value ? 0.96 : 1}
+      opacity={pressed.value ? 0.75 : 1}
+      animation={{ animation: easeOut(0.15), value: pressed.value }}>
       <Cover item={item} height={coverHeight(item.kind)} />
       <Text font="footnote" lineLimit={2} foregroundStyle="primary"
         frame={{ maxWidth: "infinity", alignment: "leading" }}>{item.title}</Text>
@@ -109,25 +138,13 @@ function Card({ item, showKind, onOpen }: {
 function Grid({ items, cols, showKind, onOpen }: {
   items: Item[]; cols: number; showKind?: boolean; onOpen: (item: Item) => void
 }) {
-  // 手工分行，不用 LazyVGrid：第一版在真机上白屏，先只用已验证过的组件。
-  const rows: Item[][] = []
-  for (let index = 0; index < items.length; index += cols) {
-    rows.push(items.slice(index, index + cols))
-  }
-  return <VStack spacing={10}>
-    {rows.map((row, rowIndex) =>
-      <HStack key={rowIndex} alignment="top" spacing={10}>
-        {row.map(item =>
-          <VStack key={`${item.kind}/${item.id}`} spacing={0}
-            frame={{ maxWidth: "infinity" }}>
-            <Card item={item} showKind={showKind} onOpen={onOpen} />
-          </VStack>)}
-        {row.length < cols
-          ? Array.from({ length: cols - row.length }, (_, filler) =>
-              <Spacer key={`filler-${filler}`} />)
-          : null}
-      </HStack>)}
-  </VStack>
+  const columns = Array.from({ length: cols }, () => ({
+    size: { type: "flexible" as const, min: 0, max: "infinity" as const },
+  }))
+  return <LazyVGrid columns={columns} alignment="leading" spacing={10}>
+    {items.map(item =>
+      <Card key={`${item.kind}/${item.id}`} item={item} showKind={showKind} onOpen={onOpen} />)}
+  </LazyVGrid>
 }
 
 function StateView({ loading, error, empty, onRetry }: {
@@ -313,13 +330,13 @@ function HomePage({ active, epoch }: { active: boolean; epoch: number }) {
 }
 
 function VideoBlock({ item, detail }: { item: Item; detail: Detail }) {
-  const player = useMemo(() => new AVPlayer(), [])
+  const player = useMemo(() => (runtime.AVPlayer ? new runtime.AVPlayer() : null), [])
   useEffect(() => {
-    if (detail.stream) player.setSource(detail.stream)
-    return () => { try { player.dispose() } catch { /* already gone */ } }
+    if (detail.stream && player) player.setSource(detail.stream)
+    return () => { try { player?.dispose() } catch { /* already gone */ } }
   }, [detail.stream])
 
-  if (detail.stream) {
+  if (detail.stream && player) {
     return <VideoPlayer player={player} frame={{ maxWidth: "infinity", height: 220 }}
       background="black" clipShape={{ type: "rect", cornerRadius: 10 }} />
   }
@@ -425,7 +442,7 @@ function DetailView({ initial }: { initial: Item }) {
     loading.setValue(true)
     error.setValue("")
     detail.setValue(null)
-    chapter.setValue(null)
+    animate(() => chapter.setValue(null))
     range.setValue(0)
     try {
       const html = await fetchHtml(target.path)
@@ -447,10 +464,9 @@ function DetailView({ initial }: { initial: Item }) {
   const chapters = data?.chapters ?? []
   const ranges = Math.ceil(chapters.length / 100)
   const visibleChapters = chapters.slice(range.value * 100, range.value * 100 + 100)
-  const chapterRows: Chapter[][] = []
-  for (let index = 0; index < visibleChapters.length; index += 4) {
-    chapterRows.push(visibleChapters.slice(index, index + 4))
-  }
+  const chapterColumns = Array.from({ length: 4 }, () => ({
+    size: { type: "flexible" as const, min: 0, max: "infinity" as const },
+  }))
 
   return <NavigationStack>
     <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
@@ -462,7 +478,7 @@ function DetailView({ initial }: { initial: Item }) {
           title={isReader ? "返回目录" : "关闭"}
           action={() => {
             if (isReader) {
-              chapter.setValue(null)
+              animate(() => chapter.setValue(null))
             } else {
               dismiss()
             }
@@ -472,7 +488,7 @@ function DetailView({ initial }: { initial: Item }) {
         ? <ReaderView key={chapter.value!.path} item={current} chapters={chapters}
             chapter={chapter.value!}
             onChapter={next => {
-              chapter.setValue(next)
+              animate(() => chapter.setValue(next))
             }} />
         : <ScrollView frame={{ maxWidth: "infinity", maxHeight: "infinity" }}>
             <VStack alignment="leading" spacing={14} padding={14}>
@@ -529,7 +545,7 @@ function DetailView({ initial }: { initial: Item }) {
                     <Spacer />
                     <Button title="开始阅读" buttonStyle="borderedProminent"
                       action={() => {
-                        chapter.setValue(chapters[0])
+                        animate(() => chapter.setValue(chapters[0]))
                       }} />
                   </HStack>
                   {ranges > 1 ? <ScrollView axes="horizontal">
@@ -547,16 +563,14 @@ function DetailView({ initial }: { initial: Item }) {
                         </Button>)}
                     </HStack>
                   </ScrollView> : null}
-                  <VStack spacing={8}>
-                    {chapterRows.map((row, rowIndex) =>
-                      <HStack key={rowIndex} spacing={8}>
-                        {row.map(entry =>
+                  <LazyVGrid columns={chapterColumns} alignment="leading" spacing={8}>
+                    {visibleChapters.map(entry =>
                       <Button key={entry.n} buttonStyle="plain"
                         frame={{ maxWidth: "infinity" }} action={() => {
                         pressedChapter.setValue(entry.path)
                         setTimeout(() => {
                           pressedChapter.setValue(null)
-                          chapter.setValue(entry)
+                          animate(() => chapter.setValue(entry))
                         }, 120)
                       }}>
                         <Text font="caption" lineLimit={1} padding={{ vertical: 9 }}
@@ -567,12 +581,7 @@ function DetailView({ initial }: { initial: Item }) {
                           {entry.label}
                         </Text>
                       </Button>)}
-                        {row.length < 4
-                          ? Array.from({ length: 4 - row.length }, (_, filler) =>
-                              <Spacer key={`filler-${filler}`} />)
-                          : null}
-                      </HStack>)}
-                  </VStack>
+                  </LazyVGrid>
                 </VStack> : null}
 
                 {data.recommend.length ? <VStack alignment="leading" spacing={10}>
@@ -749,7 +758,7 @@ function RootView() {
   return <NavigationStack>
     <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
       background="systemBackground" navigationContainerBackground="systemBackground"
-      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.0.2" : activeTab.title}
+      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.1.0" : activeTab.title}
       navigationBarTitleDisplayMode="inline"
       toolbar={{
         cancellationAction: <Button title="退出" action={() => dismiss()} />,
@@ -774,9 +783,13 @@ function RootView() {
       }}>
       {notice.value ? <Text font="caption" foregroundStyle="secondaryLabel"
         padding={{ horizontal: 12, vertical: 6 }}>{notice.value}</Text> : null}
-      {activeTab.key === "home"
-        ? <HomePage key="home" active epoch={epoch.value} />
-        : <ListPage key={activeTab.key} tab={activeTab} active epoch={epoch.value} />}
+      <VStack key={activeTab.key} spacing={0}
+        frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
+        transition={fadeTransition()}>
+        {activeTab.key === "home"
+          ? <HomePage active epoch={epoch.value} />
+          : <ListPage tab={activeTab} active epoch={epoch.value} />}
+      </VStack>
 
       <Rectangle fill="separator" frame={{ height: 0.5 }} />
       <HStack spacing={0} padding={{ top: 6, bottom: 8 }} background="systemBackground">
@@ -788,9 +801,12 @@ function RootView() {
             action={() => {
               pressedTab.setValue(tab.key)
               setTimeout(() => pressedTab.setValue(null), 220)
-              selection.setValue(tab.key)
+              animate(() => selection.setValue(tab.key))
             }}>
-            <VStack spacing={3} frame={{ maxWidth: "infinity", height: 46 }}>
+            <VStack spacing={3} frame={{ maxWidth: "infinity", height: 46 }}
+              scaleEffect={pressed ? 0.88 : 1}
+              opacity={pressed ? 0.6 : 1}
+              animation={{ animation: easeOut(0.15), value: pressed }}>
               <Image systemName={tab.icon} font="title3"
                 foregroundStyle={selected ? ACCENT : "secondaryLabel"} />
               <Text font="caption" foregroundStyle={selected ? ACCENT : "secondaryLabel"}>
