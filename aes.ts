@@ -61,15 +61,19 @@ for (const factor of [9, 11, 13, 14]) {
   MUL[factor] = Uint8Array.from({ length: 256 }, (_, i) => gfMul(i, factor))
 }
 
+const stateBuf = new Uint8Array(16)
+const copyBuf = new Uint8Array(16)
 function decryptBlock(block: Uint8Array, roundKeys: Uint8Array): Uint8Array {
-  const state = new Uint8Array(block)
+  const state = stateBuf
+  state.set(block)
   const addRoundKey = (round: number) => {
     for (let i = 0; i < 16; i++) state[i] ^= roundKeys[round * 16 + i]
   }
   addRoundKey(10)
   for (let round = 9; round >= 1; round--) {
     // InvShiftRows
-    const copy = new Uint8Array(state)
+    const copy = copyBuf
+    copy.set(state)
     for (let row = 0; row < 4; row++) {
       for (let col = 0; col < 4; col++) {
         state[col * 4 + row] = copy[((col - row + 4) % 4) * 4 + row]
@@ -90,7 +94,8 @@ function decryptBlock(block: Uint8Array, roundKeys: Uint8Array): Uint8Array {
       state[col * 4 + 3] = MUL[11][a] ^ MUL[13][b] ^ MUL[9][c] ^ MUL[14][d]
     }
   }
-  const copy = new Uint8Array(state)
+  const copy = copyBuf
+  copy.set(state)
   for (let row = 0; row < 4; row++) {
     for (let col = 0; col < 4; col++) {
       state[col * 4 + row] = copy[((col - row + 4) % 4) * 4 + row]
