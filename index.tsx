@@ -105,7 +105,7 @@ const homeCache: { sections: { kind: Kind; items: Item[] }[] } = { sections: [] 
 
 // 参考 Pix-Scripting 的做法：解密后落盘，显示走 Image filePath 让系统原生解码，
 // 不在 JS 侧 UIImage.fromData 逐张解码；占位用纯色骨架块，不用一堆转圈。
-type LoadedImage = { path: string; width: number; height: number }
+type LoadedImage = { path: string; width: number; height: number; image?: ThumbImage }
 const imageCache = new Map<string, LoadedImage>()
 const imageInflight = new Map<string, Promise<LoadedImage | null>>()
 let imageActive = 0
@@ -233,6 +233,20 @@ async function ensureThumb(url: string, plainPath: string): Promise<string> {
   } catch { return plainPath }
 }
 
+function memoryThumb(image: ThumbImage | null | undefined): ThumbImage | null {
+  if (!image) return null
+  try {
+    const longest = Math.max(image.width, image.height)
+    if (longest > 360 && image.preparingThumbnail) {
+      const k = 360 / longest
+      return image.preparingThumbnail({
+        width: Math.round(image.width * k), height: Math.round(image.height * k),
+      }) ?? image
+    }
+  } catch { /* fall through */ }
+  return image
+}
+
 async function loadImage(url: string, needSize = false): Promise<LoadedImage | null> {
   const cached = imageCache.get(url)
   if (cached && (!needSize || cached.width > 0)) return cached
@@ -243,9 +257,10 @@ async function loadImage(url: string, needSize = false): Promise<LoadedImage | n
   }
   const onDisk = cachedFilePath(url)
   if (onDisk) {
-    const thumb = needSize ? null : existingThumb(url)
-    if (!needSize && !thumb) scheduleThumb(url, onDisk)
-    const loaded = loadedFromPath(thumb ?? onDisk, needSize)
+    const loaded = loadedFromPath(onDisk, needSize)
+    if (!needSize) {
+      loaded.image = memoryThumb(runtime.UIImage?.fromFile?.(onDisk)) ?? undefined
+    }
     imageCache.set(url, loaded)
     return loaded
   }
@@ -269,11 +284,18 @@ async function loadImage(url: string, needSize = false): Promise<LoadedImage | n
       const base = cacheBase(url)
       if (!base || !runtime.FileManager) return null
       const path = `${base}.${sniffExt(plain)}`
-      await ensureCacheDir()
-      await runtime.FileManager.writeAsBytes(path, plain)
+      // 落盘不挡显示：后台慢慢写，下次打开走本地。
+      void ensureCacheDir()
+        .then(() => runtime.FileManager!.writeAsBytes(path, plain))
+        .catch(() => {})
       diskMiss.delete(url)
-      if (!needSize) scheduleThumb(url, path)
       const loaded = loadedFromPath(path, needSize)
+      if (!needSize) {
+        const data = runtime.Data?.fromUint8Array(plain)
+        loaded.image = memoryThumb(
+          data ? runtime.UIImage?.fromData(data) as ThumbImage | null : null,
+        ) ?? undefined
+      }
       imageCache.set(url, loaded)
       return loaded
     } catch {
@@ -343,9 +365,13 @@ function RemoteImage({ url, height }: { url: string; height?: number }) {
   }
   if (!image.value) return <ImagePlaceholder height={height ?? 240} />
   if (height) {
-    return <Image key={image.value.path} filePath={image.value.path} resizable scaleToFit
-      frame={{ maxWidth: "infinity", height }}
-      clipShape={{ type: "rect", cornerRadius: 8 }} />
+    return image.value.image
+      ? <Image image={image.value.image} resizable scaleToFit
+          frame={{ maxWidth: "infinity", height }}
+          clipShape={{ type: "rect", cornerRadius: 8 }} />
+      : <Image key={image.value.path} filePath={image.value.path} resizable scaleToFit
+          frame={{ maxWidth: "infinity", height }}
+          clipShape={{ type: "rect", cornerRadius: 8 }} />
   }
   const ratio = image.value.height > 0 ? image.value.width / image.value.height : 0.75
   return <Image key={image.value.path} filePath={image.value.path} resizable
@@ -1030,7 +1056,7 @@ function RootView() {
   return <NavigationStack>
     <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
       background="systemBackground" navigationContainerBackground="systemBackground"
-      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.5.2" : activeTab.title}
+      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.6.0" : activeTab.title}
       navigationBarTitleDisplayMode="inline"
       toolbar={{
         cancellationAction: <Button title="退出" action={() => dismiss()} />,
