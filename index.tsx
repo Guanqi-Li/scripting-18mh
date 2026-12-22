@@ -846,7 +846,7 @@ function VideoBlock({ item, detail }: { item: Item; detail: Detail }) {
   // 播放器固定挂载：拉到地址直接播，拉不到在播放器上显示状态
   return <ZStack frame={{ maxWidth: "infinity", height: 220 }} background="black"
     clipShape={{ type: "rect", cornerRadius: 10 }}>
-    {player ? <AVPlayerView player={player} pipStatus={pipStatus}
+    {player ? <AVPlayerView key={stream.value || "empty"} player={player} pipStatus={pipStatus}
       renderingMode="controller" showsPlaybackControls
       frame={{ maxWidth: "infinity", height: 220 }} /> : null}
     {stream.value ? null
@@ -1196,7 +1196,9 @@ function DetailView({ initial }: { initial: Item }) {
                           (_, row) => data.episodes.slice(row * 5, row * 5 + 5),
                         ).map((rowItems, row) =>
                           <HStack key={row} spacing={8}>
-                            {rowItems.map(ep =>
+                            {[...rowItems, ...Array.from({ length: 5 - rowItems.length }, () => null)].map(ep => ep === null
+                              ? <HStack frame={{ maxWidth: "infinity", height: 38 }}><Spacer /></HStack>
+                              :
                               <Button key={ep.n} buttonStyle="plain"
                                 frame={{ maxWidth: "infinity" }}
                                 action={() => { void switchEpisode(ep) }}>
@@ -1512,7 +1514,7 @@ function RootView() {
   return <NavigationStack>
     <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
       background="systemBackground" navigationContainerBackground="systemBackground"
-      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.20.5" : activeTab.title}
+      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.20.6" : activeTab.title}
       navigationBarTitleDisplayMode="inline"
       toolbar={{
         cancellationAction: <Button title="退出" action={() => dismiss()} />,
