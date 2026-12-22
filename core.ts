@@ -86,7 +86,7 @@ function imageFromChunk(chunk: string, base: string): { cover: string; alt: stri
     const cover = values.find(url =>
       !isJunkImage(url) &&
       (/^https?:\/\//i.test(url) || url.startsWith("//") || url.startsWith("/")) &&
-      /\.(jpe?g|png|webp|gif|avif)(\?|$)/i.test(url))
+      /\.(jpe?g|png|webp|gif|avif|bnc)(\?|$)/i.test(url))
     if (cover) return { cover: absolute(cover, base), alt: attr(tag, "alt") }
   }
   const styled = chunk.match(/url\(\s*["']?([^"')]+)["']?\s*\)/i)

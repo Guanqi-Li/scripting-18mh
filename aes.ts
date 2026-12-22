@@ -1,0 +1,154 @@
+// AES-128 解密（ECB / CBC），纯 JS 无依赖。
+// 站点图片是加密的：.bnc 为 AES-128-ECB + PKCS7，老图床为 AES-128-CBC + NoPadding，
+// 密钥均为 16 个 ASCII 字符按原样取字节（见站点 bnc_image.js / lazyload.js）。
+
+const SBOX = new Uint8Array(256)
+const INV_SBOX = new Uint8Array(256)
+const RCON = [0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80, 0x1b, 0x36]
+
+function gfMul(a: number, b: number): number {
+  let result = 0
+  while (b) {
+    if (b & 1) result ^= a
+    a = (a << 1) ^ (a & 0x80 ? 0x1b : 0)
+    a &= 0xff
+    b >>= 1
+  }
+  return result
+}
+
+for (let i = 0; i < 256; i++) {
+  let inverse = 0
+  if (i !== 0) {
+    inverse = 1
+    for (let e = 0; e < 254; e++) inverse = gfMul(inverse, i)
+  }
+  let s = inverse
+  for (let r = 0; r < 4; r++) {
+    inverse = ((inverse << 1) | (inverse >> 7)) & 0xff
+    s ^= inverse
+  }
+  s = (s ^ 0x63) & 0xff
+  SBOX[i] = s
+  INV_SBOX[s] = i
+}
+
+function expandKey(key: Uint8Array): Uint8Array {
+  const roundKeys = new Uint8Array(176)
+  roundKeys.set(key.subarray(0, 16))
+  for (let i = 16; i < 176; i += 4) {
+    let t0 = roundKeys[i - 4]
+    let t1 = roundKeys[i - 3]
+    let t2 = roundKeys[i - 2]
+    let t3 = roundKeys[i - 1]
+    if (i % 16 === 0) {
+      const rotated = [SBOX[t1], SBOX[t2], SBOX[t3], SBOX[t0]]
+      t0 = rotated[0] ^ RCON[i / 16 - 1]
+      t1 = rotated[1]
+      t2 = rotated[2]
+      t3 = rotated[3]
+    }
+    roundKeys[i] = roundKeys[i - 16] ^ t0
+    roundKeys[i + 1] = roundKeys[i - 15] ^ t1
+    roundKeys[i + 2] = roundKeys[i - 14] ^ t2
+    roundKeys[i + 3] = roundKeys[i - 13] ^ t3
+  }
+  return roundKeys
+}
+
+function decryptBlock(block: Uint8Array, roundKeys: Uint8Array): Uint8Array {
+  const state = new Uint8Array(block)
+  const addRoundKey = (round: number) => {
+    for (let i = 0; i < 16; i++) state[i] ^= roundKeys[round * 16 + i]
+  }
+  addRoundKey(10)
+  for (let round = 9; round >= 1; round--) {
+    // InvShiftRows
+    const copy = new Uint8Array(state)
+    for (let row = 0; row < 4; row++) {
+      for (let col = 0; col < 4; col++) {
+        state[col * 4 + row] = copy[((col - row + 4) % 4) * 4 + row]
+      }
+    }
+    // InvSubBytes
+    for (let i = 0; i < 16; i++) state[i] = INV_SBOX[state[i]]
+    addRoundKey(round)
+    // InvMixColumns
+    for (let col = 0; col < 4; col++) {
+      const a = state[col * 4]
+      const b = state[col * 4 + 1]
+      const c = state[col * 4 + 2]
+      const d = state[col * 4 + 3]
+      state[col * 4] = gfMul(a, 14) ^ gfMul(b, 11) ^ gfMul(c, 13) ^ gfMul(d, 9)
+      state[col * 4 + 1] = gfMul(a, 9) ^ gfMul(b, 14) ^ gfMul(c, 11) ^ gfMul(d, 13)
+      state[col * 4 + 2] = gfMul(a, 13) ^ gfMul(b, 9) ^ gfMul(c, 14) ^ gfMul(d, 11)
+      state[col * 4 + 3] = gfMul(a, 11) ^ gfMul(b, 13) ^ gfMul(c, 9) ^ gfMul(d, 14)
+    }
+  }
+  const copy = new Uint8Array(state)
+  for (let row = 0; row < 4; row++) {
+    for (let col = 0; col < 4; col++) {
+      state[col * 4 + row] = copy[((col - row + 4) % 4) * 4 + row]
+    }
+  }
+  for (let i = 0; i < 16; i++) state[i] = INV_SBOX[state[i]]
+  addRoundKey(0)
+  return state
+}
+
+const asciiBytes = (text: string) =>
+  Uint8Array.from(text.split("").map(char => char.charCodeAt(0) & 0xff))
+
+export function aesEcbDecrypt(data: Uint8Array, keyText: string): Uint8Array {
+  const roundKeys = expandKey(asciiBytes(keyText))
+  const out = new Uint8Array(data.length)
+  for (let offset = 0; offset + 16 <= data.length; offset += 16) {
+    out.set(decryptBlock(data.subarray(offset, offset + 16), roundKeys), offset)
+  }
+  return out
+}
+
+export function aesCbcDecrypt(
+  data: Uint8Array, keyText: string, ivText: string,
+): Uint8Array {
+  const roundKeys = expandKey(asciiBytes(keyText))
+  let previous = asciiBytes(ivText)
+  const out = new Uint8Array(data.length)
+  for (let offset = 0; offset + 16 <= data.length; offset += 16) {
+    const block = data.subarray(offset, offset + 16)
+    const plain = decryptBlock(block, roundKeys)
+    for (let i = 0; i < 16; i++) plain[i] ^= previous[i]
+    out.set(plain, offset)
+    previous = new Uint8Array(block)
+  }
+  return out
+}
+
+function isPlainImage(bytes: Uint8Array): boolean {
+  if (bytes.length < 4) return false
+  const [a, b, c, d] = bytes
+  return (a === 0xff && b === 0xd8) || // JPEG
+    (a === 0x89 && b === 0x50 && c === 0x4e && d === 0x47) || // PNG
+    (a === 0x47 && b === 0x49 && c === 0x46) || // GIF
+    (a === 0x52 && b === 0x49 && c === 0x46 && d === 0x46) // WebP/RIFF
+}
+
+function stripPkcs7(bytes: Uint8Array): Uint8Array {
+  if (!bytes.length) return bytes
+  const pad = bytes[bytes.length - 1]
+  if (pad < 1 || pad > 16 || pad > bytes.length) return bytes
+  for (let i = bytes.length - pad; i < bytes.length; i++) {
+    if (bytes[i] !== pad) return bytes
+  }
+  return bytes.subarray(0, bytes.length - pad)
+}
+
+/** 按站点规则把下载到的图片字节还原成明文图片字节。 */
+export function decodeSiteImage(url: string, bytes: Uint8Array): Uint8Array {
+  if (isPlainImage(bytes)) return bytes
+  if (/\.bnc(\?|$)/i.test(url)) {
+    return stripPkcs7(aesEcbDecrypt(bytes, "525202f9149e061d"))
+  }
+  const plain = aesCbcDecrypt(bytes, "f5d965df75336270", "97b60394abc2fbe1")
+  return isPlainImage(plain) ? plain : bytes
+}

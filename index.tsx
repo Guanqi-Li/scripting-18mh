@@ -17,6 +17,7 @@ const runtime = globalThis as {
     dispose(): void
   }
   UIImage?: { fromData(data: unknown): { width: number; height: number } | null }
+  Data?: { fromUint8Array(bytes: Uint8Array): unknown }
 }
 const easeOut = (duration: number): Anim | undefined => {
   try { return runtime.Animation?.easeOut(duration) } catch { return undefined }
@@ -36,6 +37,7 @@ import {
   parseCards, parseComicImages, parseDetail, parseHome, parseNovelText,
   parseTotalPages,
 } from "./core"
+import { decodeSiteImage } from "./aes"
 
 const ACCENT = "#e93d82"
 const BASE_KEY = "18mh.base.v1"
@@ -107,8 +109,15 @@ async function loadImage(url: string): Promise<LoadedImage | null> {
         headers: { ...REQUEST_HEADERS, "Referer": `${BASE}/` },
       })
       if (!response.ok) return null
-      const data = await (response as { data(): Promise<unknown> }).data()
-      const image = runtime.UIImage?.fromData(data) ?? null
+      const data = await (response as {
+        data(): Promise<{ toUint8Array(): Uint8Array | null }>
+      }).data()
+      const bytes = data.toUint8Array()
+      if (!bytes) return null
+      // .bnc 是 AES 加密图，先解密再转 UIImage。
+      const plain = decodeSiteImage(url, bytes)
+      const plainData = runtime.Data?.fromUint8Array(plain)
+      const image = plainData ? runtime.UIImage?.fromData(plainData) ?? null : null
       if (image) imageCache.set(url, image)
       return image
     } catch {
@@ -827,7 +836,7 @@ function RootView() {
   return <NavigationStack>
     <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
       background="systemBackground" navigationContainerBackground="systemBackground"
-      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.1.2" : activeTab.title}
+      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.2.0" : activeTab.title}
       navigationBarTitleDisplayMode="inline"
       toolbar={{
         cancellationAction: <Button title="退出" action={() => dismiss()} />,
