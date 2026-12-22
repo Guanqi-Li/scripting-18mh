@@ -1068,7 +1068,7 @@ function RootView() {
   return <NavigationStack>
     <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
       background="systemBackground" navigationContainerBackground="systemBackground"
-      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.10.0" : activeTab.title}
+      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.10.1" : activeTab.title}
       navigationBarTitleDisplayMode="inline"
       toolbar={{
         cancellationAction: <Button title="退出" action={() => dismiss()} />,
@@ -1096,7 +1096,7 @@ function RootView() {
         transition={fadeTransition()}>
         {activeTab.key === "home"
           ? <HomePage active epoch={epoch.value} />
-          : <ListPage tab={activeTab} active epoch={epoch.value} />}
+          : <ListPage key={activeTab.key} tab={activeTab} active epoch={epoch.value} />}
       </VStack>
 
       <ZStack alignment="leading"
