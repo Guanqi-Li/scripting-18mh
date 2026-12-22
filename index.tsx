@@ -1205,20 +1205,7 @@ function DetailView({ initial }: { initial: Item }) {
                         <Cover item={{ ...current, cover: data.cover }} height={158} />
                       </VStack>
                       <VStack alignment="leading" spacing={6}>
-                        <HStack spacing={8}>
                         <Text font="headline">{data.title}</Text>
-                        <Spacer />
-                        <Button buttonStyle="plain" action={() => {
-                          const safari = (globalThis as { Safari?: { present(url: string): Promise<void> } }).Safari
-                          if (safari) void safari.present(`${BASE}${current.path}`)
-                        }}>
-                          <HStack spacing={4} padding={{ horizontal: 12, vertical: 6 }}
-                            background="rgba(120,120,128,0.16)" clipShape="capsule">
-                            <Image systemName="safari" font="caption" />
-                            <Text font="caption">原站播放</Text>
-                          </HStack>
-                        </Button>
-                      </HStack>
                         {data.author
                           ? <Text font="subheadline" foregroundStyle={ACCENT}>{data.author}</Text>
                           : null}
@@ -1266,20 +1253,7 @@ function DetailView({ initial }: { initial: Item }) {
                               </Button>)}
                           </HStack>)}
                       </VStack> : null}
-                      <HStack spacing={8}>
-                        <Text font="headline">{data.title}</Text>
-                        <Spacer />
-                        <Button buttonStyle="plain" action={() => {
-                          const safari = (globalThis as { Safari?: { present(url: string): Promise<void> } }).Safari
-                          if (safari) void safari.present(`${BASE}${current.path}`)
-                        }}>
-                          <HStack spacing={4} padding={{ horizontal: 12, vertical: 6 }}
-                            background="rgba(120,120,128,0.16)" clipShape="capsule">
-                            <Image systemName="safari" font="caption" />
-                            <Text font="caption">原站播放</Text>
-                          </HStack>
-                        </Button>
-                      </HStack>
+                      <Text font="headline">{data.title}</Text>
                       {data.updated
                         ? <Text font="caption" foregroundStyle="secondaryLabel">
                             {`更新 ${data.updated}`}
@@ -1565,7 +1539,7 @@ function RootView() {
   return <NavigationStack>
     <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
       background="systemBackground" navigationContainerBackground="systemBackground"
-      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.20.11" : activeTab.title}
+      navigationTitle={activeTab.key === "home" ? "禁漫天堂 1.20.12" : activeTab.title}
       navigationBarTitleDisplayMode="inline"
       toolbar={{
         cancellationAction: <Button title="退出" action={() => dismiss()} />,
