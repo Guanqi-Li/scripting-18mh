@@ -1176,7 +1176,7 @@ function DetailView({ initial }: { initial: Item }) {
 
   return <NavigationStack>
     <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
-      background="systemBackground" navigationContainerBackground="systemBackground"
+      background="systemBackground"
       navigationTitle={isReader ? chapter.value!.label : KIND_LABEL[current.kind]}
       navigationBarTitleDisplayMode="inline"
       toolbarVisibility={{ visibility: isReader ? "hidden" : "visible", bars: ["navigationBar"] }}
@@ -1422,7 +1422,7 @@ function SearchView() {
   return <NavigationStack>
     <VStack spacing={10} padding={12}
       frame={{ maxWidth: "infinity", maxHeight: "infinity", alignment: "top" }}
-      background="systemBackground" navigationContainerBackground="systemBackground"
+      background="systemBackground"
       navigationTitle="搜索" navigationBarTitleDisplayMode="inline"
       toolbar={{
         cancellationAction: <Button title="取消" action={() => dismiss()} />,
@@ -1506,7 +1506,7 @@ function RootView() {
 
   async function openSettings() {
     const choice = await Dialog.actionSheet({
-      title: "设置 · 版本 1.23.2",
+      title: "设置 · 版本 1.23.3",
       actions: [
         { label: "修改站点域名" },
         { label: "清理图片缓存", destructive: true },
@@ -1578,10 +1578,11 @@ function RootView() {
   })
   const pageFor = (tab: (typeof TABS)[number]) => <NavigationStack>
     <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
-      background="systemBackground" navigationContainerBackground="systemBackground"
+      background="systemBackground"
       navigationTitle={tab.key === "home" ? "禁漫天堂" : tab.title}
       navigationBarTitleDisplayMode="inline"
-      toolbarBackgroundVisibility="hidden"
+      toolbarBackgroundVisibility={{ visibility: "hidden", bars: ["navigationBar"] }}
+      toolbarBackground={{ style: "clear", bars: ["navigationBar"] }}
       toolbar={toolbarFor(tab)}>
       <DecryptorHost /><DecryptorHost />
       {notice.value ? <Text font="caption" foregroundStyle="secondaryLabel"
